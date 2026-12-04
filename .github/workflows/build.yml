@@ -45,6 +45,13 @@ jobs:
       - name: FFmpeg + libfk2video.so
         run: NDK=~/android-ndk-r17c ./scripts/build_native.sh
 
+      - name: Dekoder sprzetowy (OMX) z oficjalnego APK 2.2
+        run: |
+          curl -sSL -o off.apk https://github.com/jessycloes-oss/fk2play/releases/download/v2.2/FK2Play-2.2.apk
+          unzip -o -j off.apk 'lib/armeabi-v7a/*omx*' -d app/src/main/libs/armeabi-v7a/
+          rm off.apk
+          ls -la app/src/main/libs/armeabi-v7a/
+
       - name: Tests du protocole (Java pur)
         run: ./scripts/run_protocol_tests.sh
 
