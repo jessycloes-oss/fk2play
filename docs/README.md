@@ -1,13 +1,13 @@
-# Modes d'emploi FK2Play 2.2
+# Modes d'emploi FK2Play 3.0
 
 > **English:** [User_guide_FK2Play_all_versions.pdf](en/User_guide_FK2Play_all_versions.pdf) (RC3 to RC8) · [User_guide_FK2Play_RC3.pdf](en/User_guide_FK2Play_RC3.pdf) (illustrated, RC3).
 
 > [!NOTE]
-> **Version 2.2 stable** (interface en anglais ; décodage vidéo matériel depuis la 2.1), validée sur Civic Type R FK2 (RC3). Autres versions et modèles : vos [rapports de test](../../../issues/new?template=rapport-de-test.yml) sont les bienvenus.
+> **Version 3.0 stable** (nouveautés en première page des guides), validée sur Civic Type R FK2 (RC3). Autres versions et modèles : vos [rapports de test](../../../issues/new?template=rapport-de-test.yml) sont les bienvenus.
 
 | Guide | Pour qui |
 |---|---|
-| [Mode_emploi_FK2Play_RC3.pdf](Mode_emploi_FK2Play_RC3.pdf) | Honda Connect **RC3** (build `09.08C.00.xxxx`) : guide illustré pas à pas, 9 pages. |
+| [Mode_emploi_FK2Play_RC3.pdf](Mode_emploi_FK2Play_RC3.pdf) | Honda Connect **RC3** (build `09.08C.00.xxxx`) : guide illustré pas à pas, 15 pages. |
 | [Mode_emploi_FK2Play_toutes_versions.pdf](Mode_emploi_FK2Play_toutes_versions.pdf) | Toutes versions (RC3 à RC8), avec les chemins RC7/RC8. |
 
 ## Résumé en 8 étapes (RC3 à RC6.1)

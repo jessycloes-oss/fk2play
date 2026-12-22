@@ -82,7 +82,9 @@ public class OmxDecoder implements VideoDecoder {
     @Override
     public int decode(byte[] data, int off, int len, boolean show) {
         if (handle == 0) return -1;
-        int r = nativeDecode(handle, data, off, len, SystemClock.elapsedRealtime() * 1000L);
+        // 3.0 : horloge CLOCK_MONOTONIC (= uptimeMillis), la meme que le code natif pour mesurer
+        // le retard entre l'arrivee de l'image et son affichage.
+        int r = nativeDecode(handle, data, off, len, SystemClock.uptimeMillis() * 1000L);
         if (r < 0) {
             markBroken(com.fk2play.Tr.s("le decodeur materiel ne repond plus", "the hardware decoder stopped responding"));
             return -1;
@@ -114,6 +116,19 @@ public class OmxDecoder implements VideoDecoder {
     @Override
     public void forgetLast() { }
 
+    /**
+     * 3.0 : {images affichees, jetees, somme des retards arrivee -> affichage (ms), nombre de
+     * mesures, retard max (ms)} depuis la creation du decodeur ; null si indisponible.
+     */
+    public long[] stats() {
+        if (handle == 0) return null;
+        try {
+            return nativeStats(handle);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     public String info() {
         return handle == 0 ? "" : nativeInfo(handle);
     }
@@ -133,6 +148,8 @@ public class OmxDecoder implements VideoDecoder {
     }
 
     private static native long nativeCreate(Surface surface, int width, int height, int fps, boolean hwOnly);
+
+    private static native long[] nativeStats(long handle);
 
     private static native int nativeDecode(long handle, byte[] data, int off, int len, long timeUs);
 

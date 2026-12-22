@@ -11,7 +11,8 @@
         <ListPreference
             android:key="fps"
             android:title="@string/pref_title_4"
-            android:defaultValue="30"
+            android:summary="@string/pref_summary_67"
+            android:defaultValue="auto"
             android:entries="@array/fps_labels"
             android:entryValues="@array/fps_values" />
         <ListPreference
@@ -21,6 +22,11 @@
             android:defaultValue="auto"
             android:entries="@array/video_decoder_labels"
             android:entryValues="@array/video_decoder_values" />
+        <CheckBoxPreference
+            android:key="immediate_display"
+            android:title="@string/pref_title_79"
+            android:summary="@string/pref_summary_80"
+            android:defaultValue="true" />
         <CheckBoxPreference
             android:key="adaptive_video"
             android:title="@string/pref_title_7"
@@ -79,6 +85,40 @@
             android:defaultValue="auto"
             android:entries="@array/mic_source_labels"
             android:entryValues="@array/mic_source_values" />
+        <CheckBoxPreference
+            android:key="alert_duck"
+            android:title="@string/pref_title_68"
+            android:summary="@string/pref_summary_69"
+            android:defaultValue="true" />
+        <ListPreference
+            android:key="audio_prebuffer"
+            android:title="@string/pref_title_70"
+            android:summary="@string/pref_summary_71"
+            android:defaultValue="150"
+            android:entries="@array/audio_prebuffer_labels"
+            android:entryValues="@array/audio_prebuffer_values" />
+    </PreferenceCategory>
+    <PreferenceCategory android:title="@string/pref_title_54">
+        <CheckBoxPreference
+            android:key="auto_start"
+            android:title="@string/pref_title_55"
+            android:summary="@string/pref_summary_56"
+            android:defaultValue="true" />
+        <ListPreference
+            android:key="auto_start_delay"
+            android:dependency="auto_start"
+            android:title="@string/pref_title_57"
+            android:summary="@string/pref_summary_58"
+            android:defaultValue="8"
+            android:entries="@array/auto_start_delay_labels"
+            android:entryValues="@array/auto_start_delay_values" />
+        <ListPreference
+            android:key="carplay_watchdog"
+            android:title="@string/pref_title_59"
+            android:summary="@string/pref_summary_60"
+            android:defaultValue="30"
+            android:entries="@array/carplay_watchdog_labels"
+            android:entryValues="@array/carplay_watchdog_values" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_title_27">
         <ListPreference
@@ -131,6 +171,38 @@
             android:defaultValue="honda"
             android:entries="@array/volume_mode_labels"
             android:entryValues="@array/volume_mode_values" />
+        <ListPreference
+            android:key="sw_refresh"
+            android:title="@string/pref_title_61"
+            android:summary="@string/pref_summary_62"
+            android:defaultValue="5"
+            android:entries="@array/sw_refresh_labels"
+            android:entryValues="@array/sw_refresh_values" />
+        <Preference
+            android:key="active_settings"
+            android:title="@string/pref_title_74"
+            android:summary="@string/pref_summary_75" />
+        <Preference
+            android:key="boot_log"
+            android:title="@string/pref_title_63"
+            android:summary="@string/pref_summary_64" />
+        <Preference
+            android:key="honda_state"
+            android:title="@string/pref_title_81"
+            android:summary="@string/pref_summary_82" />
+        <Preference
+            android:key="cold_boots"
+            android:title="@string/pref_title_65"
+            android:summary="@string/pref_summary_66" />
+        <Preference
+            android:key="video_quality"
+            android:title="@string/pref_title_76" />
+        <Preference
+            android:key="audio_status"
+            android:title="@string/pref_title_72" />
+        <Preference
+            android:key="touch_status"
+            android:title="@string/pref_title_73" />
         <Preference
             android:key="video_decoder_status"
             android:title="@string/pref_title_44"

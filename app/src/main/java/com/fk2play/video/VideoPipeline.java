@@ -34,6 +34,14 @@ public class VideoPipeline {
 
     public interface StatusSink {
         void onDecoderStatus(String s);
+        /**
+         * 2.3-test2 : ecran CarPlay affiche, images recues, mais rien d'affiche depuis plusieurs
+         * secondes. step 1 = nouvelle demande d'image cle, 2 = decodeur recree (logiciel),
+         * 3 = la session avec le dongle doit etre rouverte (fait par le service).
+         */
+        void onBlackScreen(int step, String detail);
+        /** 2.3-test3 : premiere image affichee depuis la derniere nouvelle session (decodeur utilise). */
+        void onFirstImage(String decoder);
     }
 
     /** Images en attente au maximum (~200 ms) avant de tout jeter et repartir d'une image cle. */
@@ -46,6 +54,10 @@ public class VideoPipeline {
     private static final long FAST_EXIT_MS = 3000;
     /** Au retour, on reaffiche la derniere image si elle a moins de 10 s. */
     private static final long LAST_IMAGE_MAX_AGE_MS = 10000;
+    /** Apres les demandes rapides d'image cle : on continue toutes les 2 s tant que l'ecran attend. */
+    private static final long KEYFRAME_SLOW_RETRY_MS = 2000;
+    /** Ecran noir : ecran affiche + images recues mais rien d'affiche depuis 4 s. */
+    private static final long BLACK_SCREEN_MS = 4000;
 
     private static final class Frame {
         byte[] d = new byte[64 * 1024];
@@ -79,6 +91,13 @@ public class VideoPipeline {
     public static volatile Boolean forceDisplayThread;
     /** Reglage « Decodeur video » : true = materiel (Tegra) si possible, false = FFmpeg uniquement. */
     public static volatile boolean preferHardware = true;
+    /**
+     * 2.3 : etat du decodeur materiel vu pendant cette session (null = pas encore su).
+     * Sert au reglage « Images par seconde : Auto » (60 i/s seulement si le materiel a marche).
+     */
+    public static volatile Boolean hardwareWorks;
+    /** 3.0 : reglage « Affichage immediat (Tegra) » (reecriture du SPS, voir SpsFixer). */
+    public static volatile boolean immediateDisplay = true;
     /** Decodeur en service, pour l'ecran Diagnostic. */
     private static volatile VideoDecoder current;
     /** Retour a l'ecran pendant que FFmpeg decodait : passer au materiel a la prochaine image cle. */
@@ -96,6 +115,15 @@ public class VideoPipeline {
     private int keyframeRetries;
     private int frames;
     private long lastFpsTime;
+    /** 2.3-test2 : derniere image recue du dongle, ecran affiche depuis, etape de la garde ecran noir. */
+    private volatile long lastSubmit;
+    private volatile long surfaceSince;
+    private volatile int blackStep;
+    private long lastBlackAction;
+    /** Apres un ecran noir avec le decodeur materiel : FFmpeg jusqu'a la fin de cette session. */
+    private volatile boolean softwareForSession;
+    /** 2.3-test3 : premiere image de la session deja signalee au journal. */
+    private volatile boolean firstImageReported;
 
     public VideoPipeline(KeyframeRequester requester, StatusSink status) {
         this.requester = requester;
@@ -109,15 +137,19 @@ public class VideoPipeline {
           synchronized (renderLock) {
             surface = s;
             ensureThread();
-            if (s != null) Stats.screenResumed();
+            if (s != null) {
+                Stats.screenResumed();
+                surfaceSince = SystemClock.uptimeMillis();
+                blackStep = 0;
+            }
             if (decoder != null) {
                 if (decoder.keepsStateWithoutSurface()) {
                     boolean recent = SystemClock.uptimeMillis() - lastDecoded < LAST_IMAGE_MAX_AGE_MS;
                     if (decoder.setSurface(s, recent) && s != null) {
-                        lastShown = SystemClock.uptimeMillis();
+                        shownNow();
                         Stats.imageReshown();
                     }
-                    if (s != null && preferHardware && OmxDecoder.isAvailable()) {
+                    if (s != null && preferHardware && !softwareForSession && OmxDecoder.isAvailable()) {
                         // FFmpeg a reaffiche la derniere image ; le materiel reprend a la prochaine image cle.
                         switchToHardware = true;
                         askKeyframe();
@@ -154,11 +186,20 @@ public class VideoPipeline {
     public void submit(int w, int h, byte[] data, int off, int len) {
         // Dimensions aberrantes (trame corrompue) : on ignore plutot que d'allouer un tampon geant.
         if (w < 16 || h < 16 || w > 1920 || h > 1088 || len <= 0) return;
+        long now = SystemClock.uptimeMillis();
+        if (waitingKeyframe && now - lastSubmit > 1000) {
+            // 3.0 : premieres images apres un silence (iPhone qui vient de se connecter) : les
+            // demandes d'image cle faites avant ont pu se perdre -> nouvelle serie rapide, tout de suite.
+            keyframeRetries = 0;
+            lastKeyframeRequest = 0;
+        }
+        lastSubmit = now;
         if (surface == null && !backgroundDecode) {
             // Sans ecran, les images sont ignorees (economie de calcul pour le Honda).
             stale = true;
             return;
         }
+        com.fk2play.VideoQuality.received();
         Frame f = free.poll();
         if (f == null) {
             // Plus de ~200 ms de retard malgre le rattrapage : on repart d'une image cle.
@@ -180,6 +221,20 @@ public class VideoPipeline {
         if (!queue.offer(f)) free.offer(f);
     }
 
+    /**
+     * 3.0 : l'iPhone vient de se connecter. Les demandes d'image cle envoyees avant (des
+     * l'ouverture de l'ecran, quand seul le dongle etait pret) sont perdues : vu en voiture,
+     * 5 s d'ecran noir avant la premiere image. On relance une serie rapide de demandes
+     * (toutes les 400 ms) a partir de maintenant.
+     */
+    public void phoneConnected() {
+        synchronized (lock) {
+            if (!waitingKeyframe) return;
+            keyframeRetries = 0;
+            lastKeyframeRequest = 0;
+        }
+    }
+
     /** Nouvelle session avec le dongle : on repart d'une image cle, l'ancienne image est perimee. */
     public void reset() {
         Frame q;
@@ -187,7 +242,27 @@ public class VideoPipeline {
         synchronized (lock) {
             waitingKeyframe = true;
             keyframeRetries = 0;
+            blackStep = 0;
+            softwareForSession = false;
+            firstImageReported = false;
             if (decoder != null) decoder.forgetLast();
+        }
+    }
+
+    /**
+     * 2.3-test3 : dongle perdu (moteur coupe ?) -> on libere tout de suite le decodeur
+     * (materiel Tegra compris) pour que le Honda puisse se mettre en veille. Il sera recree
+     * a la prochaine image.
+     */
+    public void dropDecoder() {
+        Frame q;
+        while ((q = queue.poll()) != null) free.offer(q);
+        synchronized (lock) {
+            synchronized (renderLock) {
+                if (decoder != null) { rememberLast(decoder); decoder.release(); decoder = null; current = null; }
+            }
+            waitingKeyframe = true;
+            keyframeRetries = 0;
         }
     }
 
@@ -252,13 +327,53 @@ public class VideoPipeline {
                     shown = decoder != null && surface != null && decoder.renderPending();
                 }
                 if (shown) {
-                    lastShown = SystemClock.uptimeMillis();
+                    shownNow();
                     Stats.frameShown(arrival, dec);
                     countFps();
                 }
             }
         } catch (InterruptedException ignored) {
         }
+    }
+
+    private void shownNow() {
+        lastShown = SystemClock.uptimeMillis();
+        blackStep = 0;
+        if (!firstImageReported) {
+            firstImageReported = true;
+            VideoDecoder d = current;
+            status.onFirstImage(d == null ? "-" : d.name());
+        }
+    }
+
+    // 3.0 : releve du compteur d'images du decodeur materiel pour la mesure de fluidite.
+    private long hwPollAt, hwLastCount = -1, hwLastLatSum, hwLastLatCount;
+    private Object hwLastDecoder;
+
+    private void pollHardwareCount(long now) {
+        if (now - hwPollAt < 500) return;
+        hwPollAt = now;
+        long[] st = null;
+        Object d;
+        synchronized (lock) {
+            d = decoder;
+            if (d instanceof OmxDecoder) st = ((OmxDecoder) d).stats();
+        }
+        boolean hw = st != null;
+        com.fk2play.VideoQuality.setHardware(hw);
+        if (!hw) { hwLastDecoder = null; hwLastCount = -1; return; }
+        long n = st[0];
+        if (d != hwLastDecoder || hwLastCount < 0 || n < hwLastCount) {
+            hwLastDecoder = d;            // nouveau decodeur : on part de ses compteurs actuels
+            com.fk2play.VideoQuality.hardwareRendered(n);
+            com.fk2play.VideoQuality.hardwareLatency(st[2], st[3], st[4]);
+        } else {
+            com.fk2play.VideoQuality.hardwareRendered(n - hwLastCount);
+            com.fk2play.VideoQuality.hardwareLatency(st[2] - hwLastLatSum, st[3] - hwLastLatCount, st[4]);
+        }
+        hwLastCount = n;
+        hwLastLatSum = st[2];
+        hwLastLatCount = st[3];
     }
 
     private void askKeyframe() {
@@ -274,7 +389,14 @@ public class VideoPipeline {
                         && keyframeRetries < KEYFRAME_MAX_RETRIES && now - lastKeyframeRequest > KEYFRAME_RETRY_MS) {
                     keyframeRetries++;
                     askKeyframe();
+                } else if (waitingKeyframe && surface != null && keyframeRetries >= KEYFRAME_MAX_RETRIES
+                        && now - lastSubmit < 30000 && now - lastKeyframeRequest > KEYFRAME_SLOW_RETRY_MS) {
+                    // 2.3-test2 : avant, on abandonnait apres 15 demandes -> ecran noir definitif
+                    // (vu apres un double appel). On continue, plus lentement.
+                    askKeyframe();
                 }
+                checkBlackScreen(now);
+                pollHardwareCount(now);
                 if (fast && now - lastBacklog > FAST_EXIT_MS) setFast(false);
                 Frame f = queue.poll(100, TimeUnit.MILLISECONDS);
                 if (f == null) continue;
@@ -297,7 +419,7 @@ public class VideoPipeline {
             }
             if (switchToHardware && surface != null && containsIdrOrSps(f.d, f.len)) {
                 switchToHardware = false;
-                if (decoder instanceof FfmpegDecoder && preferHardware && OmxDecoder.isAvailable()) {
+                if (decoder instanceof FfmpegDecoder && preferHardware && !softwareForSession && OmxDecoder.isAvailable()) {
                     synchronized (renderLock) {
                         rememberLast(decoder); decoder.release();
                         decoder = null;
@@ -309,7 +431,7 @@ public class VideoPipeline {
                 if (decoder != null) { rememberLast(decoder); decoder.release(); }
                 width = f.w;
                 height = f.h;
-                decoder = createDecoder(surface, width, height);
+                decoder = createDecoder(surface, width, height, !softwareForSession);
                 current = decoder;
               }
                 if (decoder == null) {
@@ -330,6 +452,15 @@ public class VideoPipeline {
             // (sauf si l'ecran attend depuis trop longtemps).
             boolean show = surface != null && (backlog == 0 || now - lastShown > MAX_HIDDEN_MS);
             long t0 = System.nanoTime();
+            if (immediateDisplay && decoder instanceof OmxDecoder) {
+                // 3.0 : SPS reecrit pour que le Tegra affiche chaque image sans reserve.
+                byte[] fx = SpsFixer.fixAccessUnit(f.d, f.len);
+                if (fx != null) {
+                    if (f.d.length < fx.length) f.d = new byte[fx.length + 32 * 1024];
+                    System.arraycopy(fx, 0, f.d, 0, fx.length);
+                    f.len = fx.length;
+                }
+            }
             int r = decoder.decode(f.d, 0, f.len, show);
             long dt = System.nanoTime() - t0;
             if (r < 0) {
@@ -340,6 +471,7 @@ public class VideoPipeline {
                         decoder = null;
                         current = null;
                     }
+                    hardwareWorks = Boolean.FALSE;
                     status.onDecoderStatus(com.fk2play.Tr.s("Decodeur materiel indisponible : retour au logiciel", "Hardware decoder unavailable: back to software"));
                 }
                 waitingKeyframe = true;
@@ -354,7 +486,7 @@ public class VideoPipeline {
             if ((r == VideoDecoder.QUEUED || r == VideoDecoder.REPLACED) && !useDisplayThread) {
                 // Un seul coeur : affichage tout de suite, dans ce thread.
                 if (decoder.renderPending()) {
-                    lastShown = SystemClock.uptimeMillis();
+                    shownNow();
                     Stats.frameShown(f.t, dt);
                     countFps();
                 }
@@ -367,13 +499,48 @@ public class VideoPipeline {
                     displaySignal.notify();
                 }
             } else if (r == VideoDecoder.SHOWN) {
-                lastShown = SystemClock.uptimeMillis();
+                shownNow();
                 Stats.frameShown(f.t, dt);
                 countFps();
             } else if (r == VideoDecoder.DECODED && surface != null) {
                 Stats.frameSkipped();
             }
         }
+    }
+
+    /**
+     * Garde ecran noir (2.3-test2). Ecran CarPlay affiche, le dongle envoie des images, mais rien
+     * n'est affiche depuis BLACK_SCREEN_MS : 1) on redemande une image cle (compteur remis a zero),
+     * 2) on recree le decodeur en logiciel (FFmpeg), 3) le service rouvre la session.
+     */
+    private void checkBlackScreen(long now) {
+        Surface s = surface;
+        if (s == null || now - lastSubmit > 1000) return;
+        long since = Math.max(Math.max(lastShown, surfaceSince), lastBlackAction);
+        if (now - since < BLACK_SCREEN_MS) return;
+        lastBlackAction = now;
+        blackStep++;
+        String detail;
+        synchronized (lock) {
+            VideoDecoder d = decoder;
+            detail = (d == null ? "-" : d.name()) + (waitingKeyframe ? ", attente image cle" : "")
+                    + ", " + (now - Math.max(lastShown, surfaceSince)) / 1000 + " s";
+            if (blackStep == 1) {
+                waitingKeyframe = true;
+                keyframeRetries = 0;
+                askKeyframe();
+            } else if (blackStep == 2) {
+                synchronized (renderLock) {
+                    if (decoder != null) { rememberLast(decoder); decoder.release(); decoder = null; current = null; }
+                }
+                softwareForSession = true;
+                switchToHardware = false;
+                waitingKeyframe = true;
+                keyframeRetries = 0;
+                askKeyframe();
+            }
+        }
+        if (blackStep <= 3) status.onBlackScreen(blackStep, detail);
     }
 
     private void setFast(boolean on) {
@@ -386,6 +553,9 @@ public class VideoPipeline {
         frames++;
         long now = System.currentTimeMillis();
         if (now - lastFpsTime > 5000) {
+            if (lastFpsTime != 0 && decoder instanceof OmxDecoder && hardwareWorks == null) {
+                hardwareWorks = Boolean.TRUE;
+            }
             if (lastFpsTime != 0) {
                 status.onDecoderStatus(String.format(com.fk2play.Tr.s("%.1f i/s", "%.1f fps"), frames * 1000f / (now - lastFpsTime)));
             }
@@ -450,8 +620,8 @@ public class VideoPipeline {
         return b.toString();
     }
 
-    private static VideoDecoder createDecoder(Surface s, int w, int h) {
-        if (preferHardware && s != null && Build.VERSION.SDK_INT < 16 && OmxDecoder.isAvailable()) {
+    private static VideoDecoder createDecoder(Surface s, int w, int h, boolean hw) {
+        if (hw && preferHardware && s != null && Build.VERSION.SDK_INT < 16 && OmxDecoder.isAvailable()) {
             VideoDecoder d = new OmxDecoder();
             if (d.init(s, w, h)) return d;
         }

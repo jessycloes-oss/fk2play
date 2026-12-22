@@ -242,14 +242,14 @@ public class DongleSession {
                 if (len < 12) break;
                 int decodeType = b.getInt();
                 b.getFloat(); // volume
-                b.getInt();   // audioType
+                int audioType = b.getInt();
                 int rest = len - 12;
                 if (rest == 1) {
                     listener.onAudioCommand(p[12] & 0xFF);
                 } else if (rest == 4) {
                     // volumeDuration : ignore
                 } else if (rest > 0) {
-                    listener.onAudio(decodeType, p, 12, rest);
+                    listener.onAudio(audioType, decodeType, p, 12, rest);
                 }
                 break;
             }

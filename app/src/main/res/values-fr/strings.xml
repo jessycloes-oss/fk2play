@@ -11,6 +11,8 @@
         <item>480 x 288 (secours, tres fluide)</item>
     </string-array>
     <string-array name="fps_labels">
+        <item>Auto (60 images/s avec le decodeur materiel)</item>
+        <item>60 images/s</item>
         <item>30 images/s</item>
         <item>25 images/s</item>
         <item>20 images/s</item>
@@ -119,4 +121,54 @@
     <string name="pref_title_51">Wi-Fi 5 GHz (sans fil)</string>
     <string name="pref_summary_52">Decocher pour 2,4 GHz en cas de coupures</string>
     <string name="pref_title_53">Conduite a droite (UK)</string>
+    <string name="pref_title_54">Demarrage</string>
+    <string name="pref_title_55">Demarrage automatique</string>
+    <string name="pref_summary_56">Ouvre CarPlay tout seul apres un demarrage complet du Honda Connect, si le dongle est branche</string>
+    <string name="pref_title_57">Delai du demarrage automatique</string>
+    <string name="pref_summary_58">Attente avant d\'ouvrir l\'ecran CarPlay</string>
+    <string name="pref_title_59">Surveillance de CarPlay</string>
+    <string name="pref_summary_60">Si aucun iPhone ne se connecte : nouvelle demande, puis relance de la session du dongle</string>
+    <string name="pref_title_61">Reannonce au volant</string>
+    <string name="pref_summary_62">Rappelle regulierement au Honda que CarPlay est a l\'ecran (touches piste)</string>
+    <string name="pref_title_63">Journal de demarrage</string>
+    <string name="pref_summary_64">Vide pour l\'instant (toucher pour le journal complet)</string>
+    <string name="pref_title_65">Demarrages complets du Honda Connect</string>
+    <string name="pref_summary_66">Aucun depuis l\'installation</string>
+    <string-array name="auto_start_delay_labels">
+        <item>3 secondes</item>
+        <item>8 secondes (par defaut)</item>
+        <item>15 secondes</item>
+        <item>30 secondes</item>
+    </string-array>
+    <string-array name="carplay_watchdog_labels">
+        <item>Desactivee</item>
+        <item>20 secondes</item>
+        <item>30 secondes (par defaut)</item>
+        <item>60 secondes</item>
+    </string-array>
+    <string-array name="sw_refresh_labels">
+        <item>Desactivee (comme en 2.2)</item>
+        <item>Toutes les 2 secondes</item>
+        <item>Toutes les 5 secondes (par defaut)</item>
+        <item>Toutes les 10 secondes</item>
+    </string-array>
+    <string name="pref_summary_67">Auto : 60 i/s quand le decodeur materiel marche (defilement plus fluide), 30 sinon</string>
+    <string name="pref_title_68">Baisser la musique pendant les alertes</string>
+    <string name="pref_summary_69">Son d\'un message, declencheur photo, guidage : la musique baisse au lieu de couper</string>
+    <string name="pref_title_70">Reserve audio</string>
+    <string name="pref_summary_71">Encaisse les a-coups du Wi-Fi de l\'iPhone (photo, message). Plus = moins de coupures, son un peu plus tardif</string>
+    <string name="pref_title_72">Son</string>
+    <string name="pref_title_73">Tactile</string>
+    <string-array name="audio_prebuffer_labels">
+        <item>Aucune (comme en 2.2)</item>
+        <item>150 ms (par defaut)</item>
+        <item>300 ms</item>
+    </string-array>
+    <string name="pref_title_74">Reglages actifs</string>
+    <string name="pref_summary_75">Toucher pour voir tous les reglages en cours (photo a envoyer pour de l\'aide). Aussi notes dans le journal a chaque connexion</string>
+    <string name="pref_title_76">Fluidite video</string>
+    <string name="pref_title_79">Affichage immediat (Tegra)</string>
+    <string name="pref_title_81">Etat du Honda Connect</string>
+    <string name="pref_summary_82">Etat interne lu chaque seconde dans le Honda (toucher pour tout voir). Chaque changement est note dans le journal de demarrage : il montre ce que fait le Honda quand on coupe le contact</string>
+    <string name="pref_summary_80">Demande au decodeur materiel d\'afficher chaque image sans reserve : beaucoup moins de delai apres un toucher. Decocher si l\'image se fige</string>
 </resources>

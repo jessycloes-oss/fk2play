@@ -6,6 +6,14 @@
 #include <media/stagefright/MetaData.h>
 #include <media/stagefright/OMXCodec.h>
 #include <string.h>
+#include <time.h>
+
+/** Meme horloge que SystemClock.uptimeMillis() cote Java (CLOCK_MONOTONIC), en microsecondes. */
+static int64_t monotonicUs() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t) ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
+}
 
 using namespace android;
 
@@ -68,6 +76,16 @@ status_t OMXDecoder::read() {
         if (qerr == 0) {
             metaData->setInt32(kKeyRendered, 1);
             rendered_++;
+            // 3.0 : retard entre l'arrivee de l'image (horodatee par Java) et son affichage.
+            int64_t t = 0;
+            if (metaData->findInt64(kKeyTime, &t) && t > 0) {
+                int64_t lat = (monotonicUs() - t) / 1000;
+                if (lat >= 0 && lat < 5000) {
+                    latSumMs_ += (unsigned) lat;
+                    latCount_++;
+                    if ((unsigned) lat > latMaxMs_) latMaxMs_ = (unsigned) lat;
+                }
+            }
         } else if (queueErrors_++ < 5) {
             Log_w("queueBuffer : erreur %d", qerr);
         }
@@ -76,6 +94,15 @@ status_t OMXDecoder::read() {
         // Tests dans l'emulateur : le decodeur logiciel OMX d'Android ne rend pas a l'ecran ;
         // l'image decodee est comptee pour verifier le reste de la chaine.
         rendered_++;
+        int64_t t = 0;
+        if (videoBuffer->meta_data()->findInt64(kKeyTime, &t) && t > 0) {
+            int64_t lat = (monotonicUs() - t) / 1000;
+            if (lat >= 0 && lat < 5000) {
+                latSumMs_ += (unsigned) lat;
+                latCount_++;
+                if ((unsigned) lat > latMaxMs_) latMaxMs_ = (unsigned) lat;
+            }
+        }
     }
     if (videoBuffer != NULL) videoBuffer->release();
     return ret;

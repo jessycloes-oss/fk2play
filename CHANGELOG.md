@@ -1,5 +1,169 @@
 # Historique des versions
 
+## 3.0 — 22 décembre 2026 (version stable)
+
+Réunit les versions d'essai 2.3-test à 3.0-test (détails plus bas), essayées en voiture (Civic Type R FK2, RC3).
+
+- **Vidéo jusqu'à 60 images/s** avec le décodeur matériel du Tegra 3 (réglage Auto, à partir de la
+  2e connexion ; 30 images/s avec le décodage logiciel).
+- **Son** : plus de coupures pendant une alerte (SMS, photo, guidage) ; la musique baisse puis remonte.
+- **Démarrage** : ouverture automatique après un démarrage complet du Honda Connect, iPhone absent
+  relancé automatiquement, première image demandée dès la connexion.
+- **Écran noir après un double appel** réparé ; **touches du volant** fiables même si le Honda démarre lentement.
+- **Diagnostic** : journal de démarrage, réglages actifs, fluidité vidéo, son, tactile, état du Honda Connect.
+- Par rapport à la dernière 3.0-test (versionCode 30) : seule la ligne « Réglages » du journal change
+  (une case jamais touchée y apparaissait à 0 au lieu de sa valeur par défaut).
+
+Problèmes connus :
+- **Radio Honda** (issues #5 et #6, HR-V) : FK2Play peut revenir à l'écran quelques secondes après le
+  passage à la radio. En attendant la correction prévue en 3.1, débrancher le dongle pour écouter la radio.
+- **HR-V** : les touches piste peuvent envoyer un autre code (-65531, issue #4), pas encore pris en charge.
+- **Logo Honda** : après un arrêt, le Honda Connect fait parfois un démarrage complet au lieu de reprendre.
+  Sans conséquence constatée ; la cause n'est pas établie et cela peut aussi arriver sans FK2Play.
+
+*English*: up to 60 fps with the hardware decoder, no more audio dropouts during alerts, automatic start
+after a full boot, black screen after a second call fixed, reliable steering-wheel buttons, new diagnostics.
+Known issues: FK2Play may come back over the Honda radio (#5, #6; fix planned for 3.1, unplug the dongle
+meanwhile); HR-V track buttons may use another key code (#4); the Honda Connect sometimes does a full boot
+(Honda logo) after a stop.
+
+## 3.0-test — 20 décembre 2026 (première image plus rapide ; candidate à la 3.0)
+
+Contient tout le 2.3-test4, plus :
+
+- **Écran noir au démarrage raccourci** : vu en voiture (2.3-test3), 5,1 s d'écran noir entre la
+  connexion de l'iPhone et la première image. Les demandes d'image complète partaient dès
+  l'ouverture de l'écran, quand seul le dongle était prêt (15 demandes en 6 s, toutes perdues), et
+  la protection « écran noir » n'intervenait qu'au bout de 4 s. Désormais FK2Play relance une série
+  rapide de demandes (toutes les 400 ms) **dès que l'iPhone se connecte** et dès que les premières
+  images arrivent après un silence.
+- **Réglages actifs** (Diagnostic) : la liste complète des réglages en cours (toucher l'entrée),
+  avec la version et les images/s réellement demandées. Une ligne résumée est aussi écrite dans le
+  journal de démarrage à la connexion du dongle (une fois par lancement, puis à chaque changement).
+- **Fluidité vidéo mesurée** (Diagnostic + journal) : images reçues de l'iPhone et images réellement
+  affichées (moyenne, meilleures 5 s, pire fenêtre chargée en %), images jetées / sautées, retard
+  maximal. Un bilan par séance d'écran CarPlay est écrit dans le journal de démarrage. Sert à vérifier
+  que le Tegra tient 60 i/s (versionCode 26, même nom 3.0-test).
+- **Correctifs après le premier essai (versionCode 27, même nom 3.0-test)** :
+  - le journal dit à chaque connexion pourquoi « Auto » a choisi 30 ou 60 i/s (décodeur matériel
+    confirmé, pas encore confirmé, indisponible, ou valeur choisie à la main) ;
+  - avec le décodeur matériel, « affichées » était sous-estimé (le Tegra affiche dans son propre
+    fil) : le compte vient désormais du compteur du décodeur matériel.
+- **Diagnostic de la mise en veille (versionCode 30, même nom 3.0-test)** — vu en voiture le 21 déc. :
+  logo Honda après un arrêt de quelques minutes ; le dernier signe de vie montrait CarPlay affiché et
+  l'image en cours, sans aucune perte du dongle notée : le Honda s'est éteint avant que l'USB tombe.
+  - **État du Honda Connect** (Diagnostic) : lecture chaque seconde de `StateMgrService.getAllState()`
+    (méthode découverte par MaKi83 pour OpenDroidAuto, réimplémentée par réflexion) ; chaque champ qui
+    change est noté au journal (sourdine pour un champ qui change sans arrêt). But : trouver le signal
+    « contact coupé » pour libérer le décodeur matériel avant la veille.
+  - Journal écrit immédiatement (`commit()`), 80 lignes gardées, signe de vie toutes les 5 s (au lieu
+    de 30) avec le dernier changement du Honda ; au démarrage complet, les 8 dernières lignes d'avant.
+- **Affichage immédiat sur le Tegra (versionCode 29, même nom 3.0-test)** — mesures en voiture :
+  réaction de l'iPhone 157 ms, mais **403 ms en moyenne (jusqu'à 1,9 s) entre l'arrivée d'une image
+  et son affichage** : le décodeur gardait des images en réserve. FK2Play réécrit le SPS H.264
+  (bitstream_restriction : max_num_reorder_frames 0, max_dec_frame_buffering = images de référence)
+  pour qu'il affiche chaque image tout de suite. Réglage Vidéo « Affichage immédiat (Tegra) »
+  (coché). Le journal note le SPS de l'iPhone et la correction appliquée. Tests : 3 variantes de SPS
+  relues par FFmpeg, images décodées identiques au pixel près (`test/.../SpsFixerTest`).
+  Le réglage « Réserve du dongle » est retiré (150 ms faisait décrocher le dongle) : 300 ms d'office.
+- **Délai tactile (versionCode 28, même nom 3.0-test)** — retour voiture : défilement fluide à
+  60 i/s mais près d'une seconde entre le toucher et la réaction :
+  - file du décodeur matériel portée de 8 à 16 images (même limite de retard, 250 ms) : à 60 i/s,
+    8 images ne faisaient que 133 ms et la file était vidée au moindre pic (66 images jetées) ;
+  - mesures du délai : « Tegra : arrivée → affichage » (horodatage natif de chaque image) et
+    « Réaction de l'iPhone » (toucher sur un écran immobile → première nouvelle image reçue), dans
+    Fluidité vidéo, Tactile et le bilan du journal ;
+  - nouveau réglage Diagnostic « Réserve du dongle (mediaDelay) » : 300 ms (défaut) / 150 / 50.
+- *English*: keyframe requests restart as soon as the iPhone connects (shorter black screen at start);
+  new Diagnostic entry "Active settings", also written in the start-up log.
+
+## 2.3-test4 — 20 décembre 2026 (son pendant les alertes, fluidité du tactile)
+
+Contient tout le 2.3-test3, plus :
+
+- **Plus de coupures ni de saccades du son quand l'iPhone joue une alerte** (SMS envoyé ou reçu,
+  déclencheur de l'appareil photo, guidage...). Cause trouvée : CarPlay envoie l'alerte dans un
+  **second flux audio, en même temps que la musique et au même format**. FK2Play ignorait le type de
+  flux et versait les deux dans la même piste : deux fois trop de son pour une piste → piste
+  saturée, blocs jetés, coupures puis saccades. Désormais chaque flux a sa propre piste et son propre
+  thread ; Android les mélange.
+- **Musique baissée pendant une alerte** (réglage Audio « Baisser la musique pendant les alertes »,
+  coché) au lieu d'être coupée ; elle remonte 1,5 s après la fin de l'alerte.
+- **Réserve audio** (réglage Audio, 150 ms par défaut, 0 = comme en 2.2, ou 300 ms) : encaisse les
+  à-coups du Wi-Fi de l'iPhone. Après une vraie coupure, la musique reprend proprement avec une
+  nouvelle réserve au lieu de hacher.
+- **60 images/s** : nouveau réglage Vidéo « Images par seconde » = **Auto** (par défaut) : 60 i/s quand
+  le décodeur matériel du Tegra fonctionne, 30 sinon. Défilement et réponse au toucher plus fluides.
+  60 et 30 restent au choix.
+- **Tactile** : les glissements identiques au précédent ne sont plus envoyés.
+- **Diagnostic** : « Son » (flux reçus, blocs jetés) et « Tactile » (gestes, glissements livrés en
+  retard par le Honda, images/s demandées).
+- *English*: CarPlay alert sounds (messages, camera shutter, navigation) now play on their own track
+  instead of overflowing the music track (no more dropouts/stutter), music is ducked during alerts,
+  small audio reserve against Wi-Fi hiccups, 60 fps with the hardware decoder, touch diagnostics.
+## 2.3-test3 — 19 décembre 2026 (mise en veille propre du Honda, à valider en voiture)
+
+Retour terrain 2.3-test2 : après 33 min d'arrêt, redémarrage complet « logo Honda » (le Honda ne
+s'était pas mis en veille normalement) ; après 7 min, reprise normale « logo Type R ». Le journal
+montre que, dans le premier cas, FK2Play était encore en pleine activité au moment de l'arrêt.
+
+- **Mise en veille propre** : quand le dongle disparaît (moteur coupé, USB plus alimenté), FK2Play
+  libère tout de suite le décodeur vidéo (matériel Tegra compris). Toujours absent après 12 s :
+  FK2Play se met **au repos** — écran CarPlay fermé (il n'empêche plus l'écran de s'éteindre),
+  plus de recherche du dongle toutes les 3 s, plus de demandes d'image, service arrêté. Le retour
+  du dongle au réveil ou le démarrage complet le relancent comme avant.
+- **Journal de démarrage** : « Première image affichée (décodeur, X s après l'iPhone) » ; « Dongle
+  absent / de retour » ; « FK2Play au repos » ; « Reprise après une veille de X min » ; un **signe
+  de vie** toutes les 30 s (état de l'écran, du dongle, de l'iPhone, de l'image) rappelé au
+  démarrage suivant (« Dernier signe de vie de FK2Play » après un logo Honda, « Signe de vie
+  précédent » après une reprise) : il dit quand et dans quel état FK2Play s'est arrêté.
+- *English*: clean Honda sleep (FK2Play releases the decoder and rests when the dongle loses power),
+  first image / sleep / alive lines in the start-up log.
+
+## 2.3-test2 — 17 décembre 2026 (écran noir après un double appel, à valider en voiture)
+
+Retour terrain : appel commencé hors de la voiture, puis double appel → écran CarPlay noir, plus de
+musique, mais CarPlay toujours actif (un appui sur l'écran noir lançait un appel). Redémarrages
+« logo Honda » à répétition.
+
+- **Écran noir réparé** : après 15 demandes d'image clé sans réponse, FK2Play abandonnait et l'écran
+  restait noir pour de bon. Il continue maintenant toutes les 2 s, et une **garde écran noir** agit
+  si l'écran CarPlay est affiché, que le dongle envoie des images mais que rien ne s'affiche depuis
+  4 s : 1) nouvelle demande d'image, 2) décodeur recréé en logiciel (FFmpeg) jusqu'à la fin de la
+  session, 3) relance de la session (pas pendant un appel, 2 fois au plus en 5 min).
+- **Son après un appel** : le son par l'USB est redemandé 1 s et 5 s après chaque fin d'appel.
+- **Journal de démarrage** (30 lignes) : début / fin d'appel (double appel signalé), écran noir et
+  action prise, mise en veille / réveil de l'écran du Honda, arrêt complet annoncé par le Honda ;
+  au démarrage complet suivant : cause probable de l'arrêt précédent et dernière ligne avant.
+- Pendant la veille de l'écran du Honda, la surveillance ne relance plus le dongle.
+- *English*: no more permanent black screen after a second call (keyframe requests never give up,
+  black-screen guard), audio forced back to USB after each call, calls / sleep / shutdown in the start-up log.
+
+## 2.3-test — 11 décembre 2026 (démarrage lent du Honda Connect, à valider en voiture)
+
+Retour terrain après un mois : touches piste du volant qui répondent une fois sur deux (réparées en
+passant par les réglages), CarPlay qui ne s'active pas et son parti sur le Bluetooth, FK2Play qui ne
+se lance plus seule depuis que le Honda Connect démarre lentement (logo Honda, longue attente).
+
+- **Touches du volant fiables** : si le service volant du Honda n'est pas prêt au lancement, FK2Play
+  réessaie toutes les 5 s pendant 3 min (avant : une seule tentative) ; reconnexion automatique s'il
+  se coupe ; tant que l'écran CarPlay est affiché, FK2Play se réannonce au Honda toutes les 5 s et
+  quand l'écran reprend la main (réglage *Diagnostic → Réannonce au volant* : désactivée / 2 / 5 / 10 s).
+- **Démarrage automatique** (nouvelle catégorie *Démarrage*, coché par défaut) : après un démarrage
+  complet du Honda Connect, FK2Play ouvre l'écran CarPlay toute seule si le dongle est branché
+  (délai réglable : 3 / 8 / 15 / 30 s). Sans dongle au bout d'une minute, FK2Play s'arrête.
+- **Surveillance de CarPlay** (30 s par défaut) : dongle prêt mais pas d'iPhone → nouvelle demande
+  de connexion sans fil, puis relance de la session du dongle (2 fois au plus).
+- **Son via l'autoradio** : à chaque connexion de l'iPhone, FK2Play redemande au dongle le son par
+  l'USB (1 s puis 5 s après), pour que l'iPhone ne reste pas sur le Bluetooth HandsFreeLink.
+- **Diagnostic** : *Journal de démarrage* (20 dernières étapes avec l'heure ; toucher pour tout voir)
+  et *Démarrages complets du Honda Connect* (compteur + espace libre de la mémoire interne).
+- Testée dans l'émulateur Android 4.0.4 ARM avec un faux dongle et un faux service volant Honda
+  (`sim/make_nophone.py` : faux dongle sans iPhone). Aucun changement dans la vidéo ni le protocole.
+- *English*: steering keys now survive a slow Honda Connect boot (retry, reconnect, periodic refresh),
+  optional automatic start after a full boot, CarPlay watchdog, audio forced back to USB on each
+  iPhone connection, start-up log in Diagnostic.
+
 ## 2.2 — 18 novembre 2026 (interface en anglais)
 
 - **FK2Play suit la langue de l'autoradio** : français si le Honda Connect est réglé en français,

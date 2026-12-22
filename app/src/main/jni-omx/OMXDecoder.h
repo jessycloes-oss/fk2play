@@ -27,6 +27,10 @@ public:
 
     const char *componentName() const { return componentName_; }
     unsigned rendered() const { return rendered_; }
+    /** 3.0 : retard arrivee de l'image (Java) -> affichage, en ms, depuis la creation. */
+    unsigned latencySumMs() const { return latSumMs_; }
+    unsigned latencyCount() const { return latCount_; }
+    unsigned latencyMaxMs() const { return latMaxMs_; }
 
 private:
     OMXClient client_;
@@ -39,4 +43,5 @@ private:
     unsigned reads_ = 0;
     unsigned queueErrors_ = 0;
     volatile unsigned rendered_;
+    volatile unsigned latSumMs_ = 0, latCount_ = 0, latMaxMs_ = 0;
 };

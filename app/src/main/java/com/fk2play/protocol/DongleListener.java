@@ -10,8 +10,11 @@ public interface DongleListener {
     /** Trame H.264 Annex-B (data[off..off+len]). */
     void onVideo(int width, int height, byte[] data, int off, int len);
 
-    /** PCM 16 bits little-endian. */
-    void onAudio(int decodeType, byte[] data, int off, int len);
+    /**
+     * PCM 16 bits little-endian. audioType : 1 = flux principal (musique, appel),
+     * 2 et plus = flux annexes joues en meme temps (alertes, guidage, Siri).
+     */
+    void onAudio(int audioType, int decodeType, byte[] data, int off, int len);
 
     /** Commande audio (debut/fin media, appel, Siri, navigation...). */
     void onAudioCommand(int command);

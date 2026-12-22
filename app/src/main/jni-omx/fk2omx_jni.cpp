@@ -143,6 +143,23 @@ Java_com_fk2play_video_OmxDecoder_nativeInfo(JNIEnv *env, jclass, jlong handle) 
     return env->NewStringUTF(buf);
 }
 
+/** 3.0 : {images affichees, jetees, somme des retards ms, nombre, retard max ms}. */
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_fk2play_video_OmxDecoder_nativeStats(JNIEnv *env, jclass, jlong handle) {
+    Codec *c = (Codec *) (intptr_t) handle;
+    jlong v[5] = {0, 0, 0, 0, 0};
+    if (c != nullptr && c->decoder != nullptr) {
+        v[0] = c->decoder->rendered();
+        v[1] = (jlong) c->source->droppedTotal();
+        v[2] = c->decoder->latencySumMs();
+        v[3] = c->decoder->latencyCount();
+        v[4] = c->decoder->latencyMaxMs();
+    }
+    jlongArray a = env->NewLongArray(5);
+    if (a != nullptr) env->SetLongArrayRegion(a, 0, 5, v);
+    return a;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_fk2play_video_OmxDecoder_nativeRelease(JNIEnv *, jclass, jlong handle) {
     Codec *c = (Codec *) (intptr_t) handle;

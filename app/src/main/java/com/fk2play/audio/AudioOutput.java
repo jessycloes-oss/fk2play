@@ -4,46 +4,56 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.os.Process;
+import android.os.SystemClock;
 import android.util.SparseArray;
 
 import com.fk2play.Stats;
+import com.fk2play.Tr;
 
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Lecture du PCM envoye par le dongle. Un AudioTrack par format (musique 44,1/48 kHz,
- * guidage, appel 8/16 kHz...), car CarPlay peut melanger plusieurs flux.
+ * Lecture du PCM envoye par le dongle.
  *
- * 1.7 : l'ecriture dans AudioTrack (bloquante quand son tampon est plein) se fait dans un
- * thread audio dedie. Avant, elle bloquait le thread USB, donc la video : apres une coupure
- * Wi-Fi (rafale de son) ou a cause du leger decalage d'horloge iPhone/autoradio, l'image
- * prenait du retard. Si le son s'accumule malgre tout, les blocs les plus anciens sont jetes.
+ * 1.7 : l'ecriture dans AudioTrack (bloquante) se fait hors du thread USB.
+ *
+ * 2.3 : un flux = un AudioTrack + un thread, par (type de flux, format). Avant, le flux
+ * « alertes » de CarPlay (son d'un SMS, declencheur de l'appareil photo, guidage...), envoye EN
+ * MEME TEMPS que la musique et au meme format 44,1 kHz, etait verse dans le MEME AudioTrack
+ * que la musique : deux fois trop de son pour une seule piste -> piste saturee, blocs jetes,
+ * coupures puis saccades. Desormais chaque flux a sa piste, Android les melange, et la musique
+ * est baissee pendant une alerte (reglage « Baisser la musique pendant les alertes »).
+ * Une petite reserve (150 ms) est constituee avant de jouer la musique pour encaisser les
+ * a-coups du Wi-Fi de l'iPhone (appareil photo, envoi de message...).
  */
 public class AudioOutput {
-    /** ~0,6 s de son en attente au maximum (blocs de 20 a 60 ms). */
+    /** ~0,6 s de son en attente au maximum par flux (blocs de 20 a 60 ms). */
     private static final int POOL = 24;
+    /** Flux principal (musique, appels) ; les autres (alertes, guidage, Siri) sont annexes. */
+    private static final int MAIN_AUDIO_TYPE = 1;
+    /** Un flux annexe sans son depuis ce delai est ferme (et la musique remontee). */
+    private static final long AUX_IDLE_MS = 1500;
+
+    /** Reglages (CarPlayService.loadConfig). */
+    public static volatile boolean duckDuringAlerts = true;
+    public static volatile float duckVolume = 0.35f;
+    public static volatile int prebufferMs = 150;
+
+    private static volatile long dropped;
+    private static volatile String lastStreams = "";
 
     private static final class Chunk {
         byte[] d = new byte[8192];
-        int len, type;
+        int len;
         boolean stop;
     }
 
-    private final SparseArray<AudioTrack> tracks = new SparseArray<AudioTrack>();
-    private final ArrayBlockingQueue<Chunk> queue = new ArrayBlockingQueue<Chunk>(POOL + 1);
-    private final ArrayBlockingQueue<Chunk> free = new ArrayBlockingQueue<Chunk>(POOL + 1);
-    private final Chunk stopMarker = new Chunk();
-    private Thread thread;
-    private volatile boolean running;
-
-    public AudioOutput() {
-        stopMarker.stop = true;
-        for (int i = 0; i < POOL; i++) free.offer(new Chunk());
-    }
+    private final SparseArray<Stream> streams = new SparseArray<Stream>();
+    private volatile boolean released;
 
     /** decodeType -> {frequence, canaux}. */
-    private static int[] format(int decodeType) {
+    static int[] format(int decodeType) {
         switch (decodeType) {
             case 1: case 2: return new int[]{44100, 2};
             case 3: return new int[]{8000, 1};
@@ -55,102 +65,265 @@ public class AudioOutput {
         }
     }
 
-    /** Thread USB : ne bloque jamais. */
+    private static boolean isMusic(int decodeType) {
+        return decodeType == 1 || decodeType == 2 || decodeType == 4;
+    }
+
+    /** Ancienne signature (tests) : flux principal. */
     public void write(int decodeType, byte[] data, int off, int len) {
-        if (format(decodeType) == null) return;
-        ensureThread();
+        write(MAIN_AUDIO_TYPE, decodeType, data, off, len);
+    }
+
+    /** Thread USB : ne bloque jamais. */
+    public void write(int audioType, int decodeType, byte[] data, int off, int len) {
+        if (format(decodeType) == null || released) return;
         long t0 = System.nanoTime();
-        Chunk c = free.poll();
-        if (c == null) {
-            // Le son a pris trop de retard : on jette le bloc le plus ancien.
-            c = queue.poll();
-            if (c == null || c.stop) {
-                if (c != null) queue.offer(c);
-                return;
+        int key = (audioType << 8) | decodeType;
+        Stream s;
+        synchronized (streams) {
+            s = streams.get(key);
+            if (s == null || !s.alive) {
+                s = new Stream(audioType, decodeType);
+                streams.put(key, s);
+                s.start();
+                describeStreams();
             }
         }
-        len &= ~1;
-        if (c.d.length < len) c.d = new byte[len];
-        System.arraycopy(data, off, c.d, 0, len);
-        c.len = len;
-        c.type = decodeType;
-        if (!queue.offer(c)) free.offer(c);
+        s.offer(data, off, len);
         Stats.audioWrite(System.nanoTime() - t0);
     }
 
     /** Fin d'un flux : on libere les pistes pour rendre la main au Honda Connect. */
     public void stopAll() {
-        Chunk c;
-        while ((c = queue.poll()) != null) if (!c.stop) free.offer(c);
-        if (running) queue.offer(stopMarker);
-        else releaseTracks();
-    }
-
-    /** Fin du service : arret du thread audio. */
-    public synchronized void release() {
-        running = false;
-        if (thread != null) {
-            thread.interrupt();
-            try { thread.join(500); } catch (InterruptedException ignored) { }
-            thread = null;
+        synchronized (streams) {
+            for (int i = 0; i < streams.size(); i++) streams.valueAt(i).finish();
+            streams.clear();
         }
-        releaseTracks();
+        describeStreams();
     }
 
-    private synchronized void ensureThread() {
-        if (thread != null) return;
-        running = true;
-        thread = new Thread(new Runnable() {
-            public void run() { loop(); }
-        }, "audio-out");
-        thread.start();
+    /** Fin du service. */
+    public void release() {
+        released = true;
+        stopAll();
     }
 
-    private void loop() {
-        // Priorite audio standard d'Android : tres peu de calcul, mais jamais en retard.
-        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
-        try {
-            while (running) {
-                Chunk c = queue.poll(500, TimeUnit.MILLISECONDS);
-                if (c == null) continue;
-                if (c.stop) { releaseTracks(); continue; }
-                try {
-                    AudioTrack t = track(c.type);
-                    if (t != null) t.write(c.d, 0, c.len);
-                } catch (Exception ignored) {
-                } finally {
-                    free.offer(c);
+    /** Une alerte joue-t-elle en ce moment ? (pour baisser la musique) */
+    private boolean auxActive() {
+        long now = SystemClock.uptimeMillis();
+        synchronized (streams) {
+            for (int i = 0; i < streams.size(); i++) {
+                Stream s = streams.valueAt(i);
+                if (s.audioType != MAIN_AUDIO_TYPE && s.alive && now - s.lastData < AUX_IDLE_MS) return true;
+            }
+        }
+        return false;
+    }
+
+    private void updateDucking() {
+        boolean duck = duckDuringAlerts && auxActive();
+        synchronized (streams) {
+            for (int i = 0; i < streams.size(); i++) {
+                Stream s = streams.valueAt(i);
+                if (s.audioType == MAIN_AUDIO_TYPE && isMusic(s.decodeType)) s.setDucked(duck);
+            }
+        }
+    }
+
+    private void forget(Stream s) {
+        synchronized (streams) {
+            int i = streams.indexOfValue(s);
+            if (i >= 0) streams.removeAt(i);
+        }
+        describeStreams();
+        updateDucking();
+    }
+
+    /** Flux vus depuis le lancement (Diagnostic). */
+    private static final java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<String>();
+
+    private void describeStreams() {
+        synchronized (seen) {
+            synchronized (streams) {
+                for (int i = 0; i < streams.size(); i++) seen.add(streams.valueAt(i).label());
+            }
+            StringBuilder b = new StringBuilder();
+            for (String l : seen) {
+                if (b.length() > 0) b.append(", ");
+                b.append(l);
+            }
+            lastStreams = b.toString();
+        }
+    }
+
+    /** Diagnostic (Reglages). */
+    public static String diagnostic() {
+        String s = lastStreams.isEmpty() ? Tr.s("aucun flux pour l'instant", "no stream yet") : lastStreams;
+        return Tr.s("Flux recus : ", "Streams received: ") + s
+                + Tr.s("\nBlocs jetes (son en retard) : ", "\nDropped blocks (late audio): ") + dropped;
+    }
+
+    /** Un flux audio de CarPlay : sa file, son thread, son AudioTrack. */
+    private final class Stream implements Runnable {
+        final int audioType, decodeType;
+        final ArrayBlockingQueue<Chunk> queue = new ArrayBlockingQueue<Chunk>(POOL + 1);
+        final ArrayBlockingQueue<Chunk> free = new ArrayBlockingQueue<Chunk>(POOL + 1);
+        volatile boolean alive = true;
+        volatile long lastData = SystemClock.uptimeMillis();
+        private AudioTrack track;
+        private boolean playing;
+        private int bufferedBytes;
+        private long createdAt;
+        private volatile boolean ducked;
+        private boolean appliedDuck;
+        private Thread thread;
+
+        Stream(int audioType, int decodeType) {
+            this.audioType = audioType;
+            this.decodeType = decodeType;
+            for (int i = 0; i < POOL; i++) free.offer(new Chunk());
+        }
+
+        String label() {
+            int[] f = format(decodeType);
+            String kind = audioType == MAIN_AUDIO_TYPE
+                    ? (isMusic(decodeType) ? Tr.s("musique", "music") : Tr.s("appel", "call"))
+                    : Tr.s("alerte/guidage", "alert/navigation") + " (" + audioType + ")";
+            return kind + " " + (f[0] / 1000f) + " kHz";
+        }
+
+        void start() {
+            thread = new Thread(this, "audio-" + audioType + "-" + decodeType);
+            thread.start();
+        }
+
+        void offer(byte[] data, int off, int len) {
+            lastData = SystemClock.uptimeMillis();
+            Chunk c = free.poll();
+            if (c == null) {
+                // Le son a pris trop de retard : on jette le bloc le plus ancien.
+                c = queue.poll();
+                if (c == null || c.stop) {
+                    if (c != null) queue.offer(c);
+                    return;
+                }
+                dropped++;
+            }
+            len &= ~1;
+            if (c.d.length < len) c.d = new byte[len];
+            System.arraycopy(data, off, c.d, 0, len);
+            c.len = len;
+            c.stop = false;
+            if (!queue.offer(c)) free.offer(c);
+        }
+
+        void finish() {
+            alive = false;
+            Chunk c;
+            while ((c = queue.poll()) != null) free.offer(c);
+            Chunk stop = new Chunk();
+            stop.stop = true;
+            queue.offer(stop);
+        }
+
+        void setDucked(boolean d) { ducked = d; }
+
+        public void run() {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+            android.util.Log.i("FK2Audio", "flux ouvert : " + label());
+            boolean aux = audioType != MAIN_AUDIO_TYPE;
+            try {
+                while (alive) {
+                    Chunk c = queue.poll(aux ? 250 : 500, TimeUnit.MILLISECONDS);
+                    if (c == null) {
+                        if (aux && SystemClock.uptimeMillis() - lastData > AUX_IDLE_MS) {
+                            alive = false;          // alerte terminee : piste fermee
+                        } else if (!playing && bufferedBytes > 0) {
+                            startPlaying();         // fin de rafale : ne pas garder la reserve
+                        } else if (playing && !aux && isMusic(decodeType) && track != null) {
+                            // Coupure du Wi-Fi : la piste est vide. On se remet en attente pour
+                            // reconstituer la reserve a la reprise (une reprise nette, pas des saccades).
+                            track.pause();
+                            playing = false;
+                            bufferedBytes = 0;
+                            createdAt = SystemClock.uptimeMillis();
+                        }
+                        if (aux) updateDucking();
+                        continue;
+                    }
+                    if (c.stop) break;
+                    try {
+                        if (aux) updateDucking();
+                        write(c);
+                    } catch (Exception ignored) {
+                    } finally {
+                        free.offer(c);
+                    }
+                }
+            } catch (InterruptedException ignored) {
+            } finally {
+                alive = false;
+                releaseTrack();
+                forget(this);
+                android.util.Log.i("FK2Audio", "flux ferme : " + label() + ", blocs jetes au total : " + dropped);
+            }
+        }
+
+        private void write(Chunk c) {
+            if (track == null) {
+                track = create();
+                if (track == null) return;
+                createdAt = SystemClock.uptimeMillis();
+                playing = false;
+                bufferedBytes = 0;
+            }
+            if (ducked != appliedDuck) {
+                appliedDuck = ducked;
+                android.util.Log.i("FK2Audio", (ducked ? "musique baissee" : "musique remontee") + " (" + label() + ")");
+                float v = ducked ? duckVolume : 1f;
+                track.setStereoVolume(v, v);
+            }
+            track.write(c.d, 0, c.len);
+            if (!playing) {
+                bufferedBytes += c.len;
+                int[] f = format(decodeType);
+                int want = isMusic(decodeType) ? prebufferMs * f[0] / 1000 * f[1] * 2 : 0;
+                if (bufferedBytes >= want || SystemClock.uptimeMillis() - createdAt > 2L * prebufferMs + 100) {
+                    startPlaying();
                 }
             }
-        } catch (InterruptedException ignored) {
         }
-    }
 
-    private AudioTrack track(int decodeType) {
-        AudioTrack t;
-        synchronized (tracks) { t = tracks.get(decodeType); }
-        if (t != null) return t;
-        int[] f = format(decodeType);
-        int ch = f[1] == 2 ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_OUT_MONO;
-        int min = AudioTrack.getMinBufferSize(f[0], ch, AudioFormat.ENCODING_PCM_16BIT);
-        t = new AudioTrack(AudioManager.STREAM_MUSIC, f[0], ch,
-                AudioFormat.ENCODING_PCM_16BIT, Math.max(min * 4, 16384), AudioTrack.MODE_STREAM);
-        if (t.getState() != AudioTrack.STATE_INITIALIZED) {
-            t.release();
-            return null;
+        private void startPlaying() {
+            if (track != null && !playing) {
+                track.play();
+                playing = true;
+            }
         }
-        t.play();
-        synchronized (tracks) { tracks.put(decodeType, t); }
-        return t;
-    }
 
-    private void releaseTracks() {
-        synchronized (tracks) {
-            for (int i = 0; i < tracks.size(); i++) {
-                AudioTrack t = tracks.valueAt(i);
+        private AudioTrack create() {
+            int[] f = format(decodeType);
+            int ch = f[1] == 2 ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_OUT_MONO;
+            int min = AudioTrack.getMinBufferSize(f[0], ch, AudioFormat.ENCODING_PCM_16BIT);
+            // Musique : tampon de 0,4 s au moins (la reserve de 150 ms doit y tenir avant play()).
+            int size = Math.max(min * 4, 16384);
+            if (isMusic(decodeType)) size = Math.max(size, f[0] * f[1] * 2 * 2 / 5);
+            AudioTrack t = new AudioTrack(AudioManager.STREAM_MUSIC, f[0], ch,
+                    AudioFormat.ENCODING_PCM_16BIT, size, AudioTrack.MODE_STREAM);
+            if (t.getState() != AudioTrack.STATE_INITIALIZED) {
+                t.release();
+                return null;
+            }
+            appliedDuck = false;
+            return t;
+        }
+
+        private void releaseTrack() {
+            AudioTrack t = track;
+            track = null;
+            if (t != null) {
                 try { t.pause(); t.flush(); t.release(); } catch (Exception ignored) { }
             }
-            tracks.clear();
         }
     }
 }

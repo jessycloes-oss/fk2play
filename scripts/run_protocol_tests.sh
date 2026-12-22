@@ -5,3 +5,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(mktemp -d)"
 javac --release 8 -d "$OUT" "$ROOT"/app/src/main/java/com/fk2play/protocol/*.java "$ROOT"/app/src/main/java/com/fk2play/Tr.java "$ROOT"/test/com/fk2play/protocol/ProtocolTest.java 2>&1 | grep -v "warning" || true
 java -cp "$OUT" com.fk2play.protocol.ProtocolTest
+# 3.0 : reecriture du SPS (affichage immediat sur le Tegra)
+javac --release 8 -d "$OUT" "$ROOT"/app/src/main/java/com/fk2play/Tr.java "$ROOT"/app/src/main/java/com/fk2play/video/SpsFixer.java "$ROOT"/test/com/fk2play/video/SpsFixerTest.java 2>&1 | grep -v "warning" || true
+java -cp "$OUT" com.fk2play.video.SpsFixerTest
+# 3.0-test (6e livraison) : suivi de l'etat du Honda
+javac --release 8 -d "$OUT" "$ROOT"/app/src/main/java/com/fk2play/Tr.java "$ROOT"/app/src/main/java/com/fk2play/HondaDiff.java "$ROOT"/test/com/fk2play/HondaDiffTest.java 2>&1 | grep -v "warning" || true
+java -cp "$OUT" com.fk2play.HondaDiffTest

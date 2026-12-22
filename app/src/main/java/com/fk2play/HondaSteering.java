@@ -71,17 +71,86 @@ public final class HondaSteering {
 
     private final ServiceConnection conn = new ServiceConnection() {
         public void onServiceConnected(ComponentName name, IBinder b) {
-            service = ISteeringMenuService.Stub.asInterface(b);
-            setStatus(Tr.s("connecte (adresse ", "connected (address ") + address + ")");
-            if (wanted) activate();
+            synchronized (HondaSteering.this) {
+                service = ISteeringMenuService.Stub.asInterface(b);
+                registered = false;
+                main.removeCallbacks(rebind);
+                setStatus(Tr.s("connecte (adresse ", "connected (address ") + address + ")");
+                BootLog.add(ctx, "Service volant Honda connecte" + attemptsText(),
+                        "Honda steering service connected" + attemptsText());
+                bindAttempts = 0;
+                if (wanted) activate();
+            }
         }
 
         public void onServiceDisconnected(ComponentName name) {
-            service = null;
-            registered = false;
-            setStatus(Tr.s("deconnecte", "disconnected"));
+            synchronized (HondaSteering.this) {
+                service = null;
+                registered = false;
+                setStatus(Tr.s("deconnecte, reconnexion...", "disconnected, reconnecting..."));
+                BootLog.add(ctx, "Service volant Honda perdu", "Honda steering service lost");
+                // Android se reconnecte en principe seul ; sinon on refait la liaison.
+                main.removeCallbacks(rebind);
+                main.postDelayed(rebind, REBIND_MS);
+            }
         }
     };
+
+    /**
+     * 2.3 : au demarrage lent du Honda Connect, le service volant peut ne pas etre pret quand
+     * FK2Play demarre. Avant, une seule tentative : les touches ne marchaient plus jusqu'au
+     * prochain redemarrage de FK2Play. On reessaie toutes les 5 s pendant 3 min.
+     */
+    private static final long REBIND_MS = 5000;
+    private static final int MAX_BIND_ATTEMPTS = 36;
+    private int bindAttempts;
+
+    private String attemptsText() {
+        return bindAttempts > 1 ? Tr.s(" (essai ", " (attempt ") + bindAttempts + ")" : "";
+    }
+
+    private final Runnable rebind = new Runnable() {
+        public void run() {
+            synchronized (HondaSteering.this) {
+                if (service != null) return;
+                if (bound) {
+                    try { ctx.unbindService(conn); } catch (RuntimeException ignored) {}
+                    bound = false;
+                }
+                bind();
+            }
+        }
+    };
+
+    /**
+     * 2.3 : le Honda peut reprendre les touches piste sans prevenir (son menu, une fenetre
+     * passagere...). Avant, il fallait passer par les reglages et revenir. Tant que l'ecran
+     * CarPlay est affiche, on lui redit regulierement que FK2Play est a l'ecran.
+     */
+    private int refreshes;
+    private final Runnable periodicRefresh = new Runnable() {
+        public void run() {
+            long ms = readInt("sw_refresh", 5) * 1000L;
+            synchronized (HondaSteering.this) {
+                if (!wanted || ms <= 0) return;
+                if (service != null && !released && !givingBack) {
+                    if (!registered) activate();
+                    else if (!"B".equals(activeMode)) { notifyDisp(1); refreshes++; }
+                }
+            }
+            main.postDelayed(this, ms);
+        }
+    };
+
+    /** L'ecran CarPlay reprend le focus (fenetre du Honda fermee...) : on se reannonce. */
+    synchronized void refresh() {
+        if (!wanted || released || givingBack || service == null) return;
+        if (!registered) activate();
+        else if (!"B".equals(activeMode)) notifyDisp(1);
+    }
+
+    /** Nombre de reannonces periodiques depuis le demarrage (Diagnostic). */
+    int refreshCount() { return refreshes; }
 
     HondaSteering(Context c) { ctx = c.getApplicationContext(); }
 
@@ -111,18 +180,29 @@ public final class HondaSteering {
         });
     }
 
-    /** A appeler une fois (creation du service CarPlay). */
-    void bind() {
+    /** A appeler a la creation du service CarPlay ; se relance seul tant que le service manque. */
+    synchronized void bind() {
         if (bound) return;
+        bindAttempts++;
         try {
             bound = ctx.bindService(new Intent(ACTION), conn, Context.BIND_AUTO_CREATE);
         } catch (RuntimeException e) {
             bound = false;
         }
-        if (!bound) setStatus(Tr.s("introuvable (pas un Honda Connect ?)", "not found (not a Honda Connect?)"));
+        if (bound) return;
+        if (bindAttempts < MAX_BIND_ATTEMPTS) {
+            setStatus(Tr.s("pas encore pret, nouvel essai (", "not ready yet, retrying (") + bindAttempts + ")");
+            if (bindAttempts == 1) BootLog.add(ctx, "Service volant Honda pas encore pret", "Honda steering service not ready yet");
+            main.removeCallbacks(rebind);
+            main.postDelayed(rebind, REBIND_MS);
+        } else {
+            setStatus(Tr.s("introuvable (pas un Honda Connect ?)", "not found (not a Honda Connect?)"));
+            BootLog.add(ctx, "Service volant Honda introuvable apres 3 min", "Honda steering service not found after 3 min");
+        }
     }
 
     void unbind() {
+        main.removeCallbacks(rebind);
         setActive(false);
         if (bound) {
             try { ctx.unbindService(conn); } catch (RuntimeException ignored) {}
@@ -191,9 +271,15 @@ public final class HondaSteering {
         wanted = on;
         main.removeCallbacks(reactivate);
         released = false;
+        main.removeCallbacks(periodicRefresh);
         if (!PreferenceManager.getDefaultSharedPreferences(ctx).getBoolean("media_keys", true)) on = false;
-        if (on) activate();
-        else deactivate();
+        if (on) {
+            activate();
+            long ms = readInt("sw_refresh", 5) * 1000L;
+            if (ms > 0) main.postDelayed(periodicRefresh, ms);
+        } else {
+            deactivate();
+        }
     }
 
     /**

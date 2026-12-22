@@ -109,6 +109,14 @@ public class CarPlayActivity extends Activity implements SurfaceHolder.Callback,
         super.onPause();
     }
 
+    /** 2.3 : retour du focus (fenetre du Honda fermee) -> se reannoncer au service volant. */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        CarPlayService s = service;
+        if (hasFocus && s != null && s.steering() != null) s.steering().refresh();
+    }
+
     // ---------------------------------------------------------------- Ecran / tactile
 
     private android.view.Surface surface;
@@ -140,11 +148,23 @@ public class CarPlayActivity extends Activity implements SurfaceHolder.Callback,
             case MotionEvent.ACTION_CANCEL: action = Msg.TOUCH_UP; break;
             default: return true;
         }
+        // 2.3 : un glissement a la meme position que le precedent n'apporte rien a l'iPhone :
+        // on ne l'envoie pas (moins de trafic USB devant les gestes utiles).
+        float x = e.getX() / v.getWidth(), y = e.getY() / v.getHeight();
+        int ix = (int) (x * 10000f), iy = (int) (y * 10000f);
+        boolean same = action == Msg.TOUCH_MOVE && ix == lastTouchX && iy == lastTouchY;
+        Stats.touchEvent(action, same);
+        if (action == Msg.TOUCH_DOWN) VideoQuality.touchDown();
+        if (same) return true;
+        lastTouchX = ix;
+        lastTouchY = iy;
         long t0 = System.nanoTime();
-        s.sendTouch(action, e.getX() / v.getWidth(), e.getY() / v.getHeight());
+        s.sendTouch(action, x, y);
         Stats.touchSent(System.nanoTime() - t0);
         return true;
     }
+
+    private int lastTouchX = -1, lastTouchY = -1;
 
     /** Touches multimedia (volant / facade) -> commandes CarPlay. */
     @Override
@@ -186,6 +206,17 @@ public class CarPlayActivity extends Activity implements SurfaceHolder.Callback,
     public void onServiceStatus(String s, boolean permanent, boolean force) {
         if (permanent) setStatus(s);
         else showInfo(s, force);
+    }
+
+    /** 2.3-test3 : dongle disparu (moteur coupe ?) : on ferme l'ecran pour laisser le Honda s'endormir. */
+    @Override
+    public void onRest() {
+        ui.post(new Runnable() {
+            public void run() {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                finish();
+            }
+        });
     }
 
     @Override

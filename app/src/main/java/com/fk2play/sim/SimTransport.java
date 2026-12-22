@@ -94,6 +94,12 @@ public class SimTransport implements Transport {
         record = new byte[len];
         in.readFully(record);
         pos = 0;
+        if (len >= 16 && (record[8] & 0xFF) == Msg.PLUGGED && idr != null) {
+            // Comme en voiture (3.0) : les demandes d'image cle faites avant la connexion de
+            // l'iPhone sont perdues.
+            if (keyframeWanted) Log.i(TAG, "Simulation : demandes d'image cle d'avant l'iPhone perdues");
+            keyframeWanted = false;
+        }
         if (len > 36 && (record[8] & 0xFF) == Msg.VIDEO_DATA) {
             videoIndex++;
             if (keyframeWanted && idrIndex.containsKey(videoIndex)) {

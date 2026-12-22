@@ -42,9 +42,18 @@ public class CarPlayService extends Service implements DongleListener,
     public interface Ui {
         void onServiceStatus(String message, boolean permanent, boolean force);
         void onVideoStarted();
+        /** 2.3-test3 : FK2Play se met au repos (dongle disparu) : fermer l'ecran CarPlay. */
+        void onRest();
     }
 
     static final String EXTRA_SIM_FILE = "sim_file";
+    /** Lance par BootReceiver (demarrage complet du Honda Connect). */
+    static final String EXTRA_BOOT = "boot";
+    /** Le decodeur materiel a deja affiche des images sur cet autoradio (reglage fps Auto). */
+    static final String PREF_HW_CONFIRMED = "hw_confirmed";
+    private static String lastLoggedSettings;
+    /** 3.0 : explication du choix des images/s (journal). */
+    static volatile String fpsReason;
     private static final String ACTION_USB_PERMISSION = "com.fk2play.USB_PERMISSION";
     private static final long RETRY_MS = 3000;
     private static final int NOTIF_ID = 1;
@@ -81,6 +90,32 @@ public class CarPlayService extends Service implements DongleListener,
     private DongleSession lastSession;
     private String simFile;
 
+    // ---- 2.3 : demarrage automatique, surveillance de CarPlay, son via USB
+    /** Ecran CarPlay deja affiche depuis la creation du service. */
+    private volatile boolean uiEverShown;
+    private volatile boolean phoneConnected;
+    private long bootLaunchDeadline;
+    /** Relances de session par la surveillance depuis le dernier iPhone connecte. */
+    private int watchdogRestarts;
+    private int watchdogStep;
+    private static final int MAX_WATCHDOG_RESTARTS = 2;
+    private static final long BOOT_DONGLE_WAIT_MS = 60000;
+
+    // ---- 2.3-test3 : mise en veille propre du Honda
+    /**
+     * Le dongle a ete vu depuis la creation du service : s'il disparait plus de REST_AFTER_MS
+     * (moteur coupe : l'USB n'est plus alimente), FK2Play libere tout et s'arrete pour laisser le
+     * Honda s'endormir. Le retour du dongle (USB_DEVICE_ATTACHED) ou le demarrage complet le relance.
+     */
+    private boolean dongleSeen;
+    private long dongleLostSince;
+    private static final long REST_AFTER_MS = 12000;
+    private static final long ALIVE_MS = 5000;
+    private long aliveUptime, aliveElapsed;
+    private volatile long phoneConnectedAt;
+    /** 3.0-test (6e livraison) : etat interne du Honda, chaque changement est note au journal. */
+    private HondaWatch hondaWatch;
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -90,19 +125,34 @@ public class CarPlayService extends Service implements DongleListener,
         audio = new AudioOutput();
         config = loadConfig(this);
         video.setAdaptive(config.adaptiveVideo);
+        BootLog.previousAlive(this);
+        BootLog.add(this, "Service CarPlay demarre", "CarPlay service started");
+        handler.post(alive);
         steering = new HondaSteering(this);
         steering.bind();
+        hondaWatch = new HondaWatch(this);
+        hondaWatch.start();
 
         IntentFilter f = new IntentFilter(ACTION_USB_PERMISSION);
         f.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         registerReceiver(usbReceiver, f);
+        IntentFilter sf = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        sf.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(screenReceiver, sf);
         goForeground();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        checkSleep();
         if (intent != null && intent.getStringExtra(EXTRA_SIM_FILE) != null) {
             simFile = intent.getStringExtra(EXTRA_SIM_FILE);
+        }
+        if (intent != null && intent.getBooleanExtra(EXTRA_BOOT, false) && !uiEverShown) {
+            long delay = readSeconds("auto_start_delay", 8) * 1000L;
+            bootLaunchDeadline = android.os.SystemClock.uptimeMillis() + delay + BOOT_DONGLE_WAIT_MS;
+            handler.removeCallbacks(bootLaunch);
+            handler.postDelayed(bootLaunch, delay);
         }
         connect();
         return START_STICKY;
@@ -111,9 +161,16 @@ public class CarPlayService extends Service implements DongleListener,
     @Override
     public void onDestroy() {
         instance = null;
+        handler.removeCallbacks(bootLaunch);
+        handler.removeCallbacks(watchdog);
+        handler.removeCallbacks(audioToUsb);
+        handler.removeCallbacks(alive);
+        handler.removeCallbacks(rest);
+        if (hondaWatch != null) hondaWatch.stop();
         MediaKeys.release(this);
         steering.unbind();
         unregisterReceiver(usbReceiver);
+        unregisterReceiver(screenReceiver);
         disconnect();
         video.release();
         audio.release();
@@ -143,7 +200,13 @@ public class CarPlayService extends Service implements DongleListener,
     // ---------------------------------------------------------------- Ecran CarPlay
 
     public void attachUi(Ui u) {
+        if (!uiEverShown) {
+            uiEverShown = true;
+            handler.removeCallbacks(bootLaunch);
+            BootLog.add(this, "Ecran CarPlay affiche", "CarPlay screen shown");
+        }
         ui = u;
+        VideoQuality.sessionStart();
         applyConfig(loadConfig(this));
         MediaKeys.claim(this);
         // Touches piste suivante / precedente du volant : service propre au Honda Connect.
@@ -154,12 +217,19 @@ public class CarPlayService extends Service implements DongleListener,
     public void detachUi(Ui u) {
         if (ui == u) {
             ui = null;
+            endVideoSession();
             steering.setActive(false);
             lastUiShown = android.os.SystemClock.uptimeMillis();
         }
     }
 
     public void setSurface(Surface s) { video.setSurface(s); }
+
+    /** 3.0 : bilan de fluidite de la seance d'ecran CarPlay -> journal de demarrage. */
+    private void endVideoSession() {
+        String q = VideoQuality.sessionEnd();
+        if (q != null) BootLog.add(this, q, q);
+    }
 
     public DongleSession session() { return session; }
     public HondaSteering steering() { return steering; }
@@ -184,7 +254,7 @@ public class CarPlayService extends Service implements DongleListener,
 
     private static String initKey(DongleConfig c) {
         return c.width + "x" + c.height + "@" + c.fps + "/" + c.nightMode + "/" + c.handDrive
-                + "/" + c.wifi5g + "/" + c.useCarMic + "/" + c.audioOverUsb;
+                + "/" + c.wifi5g + "/" + c.useCarMic + "/" + c.audioOverUsb + "/" + c.mediaDelayMs;
     }
 
     // ---------------------------------------------------------------- Connexion USB
@@ -200,9 +270,27 @@ public class CarPlayService extends Service implements DongleListener,
         }
         UsbDevice dongle = findDongle();
         if (dongle == null) {
+            if (dongleSeen) {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (dongleLostSince == 0) {
+                    // Premier constat : on libere deja le decodeur (materiel Tegra compris).
+                    dongleLostSince = now;
+                    video.dropDecoder();
+                    BootLog.add(this, "Dongle absent (moteur coupe ?) : decodeur libere",
+                            "Dongle gone (engine off?): decoder released");
+                } else if (now - dongleLostSince >= REST_AFTER_MS) {
+                    goToRest(Tr.s("dongle absent depuis ", "dongle gone for ") + (now - dongleLostSince) / 1000 + " s");
+                    return;
+                }
+            }
             status(Tr.s("Branchez le dongle CarPlay sur le port USB...\n", "Plug the CarPlay dongle into the USB port...\n") + usbDiagnostic(), true, false);
             handler.postDelayed(retry, RETRY_MS);
             return;
+        }
+        dongleSeen = true;
+        if (dongleLostSince != 0) {
+            dongleLostSince = 0;
+            BootLog.add(this, "Dongle de retour", "Dongle back");
         }
         if (!usb.hasPermission(dongle)) {
             if (!permissionPending) {
@@ -251,6 +339,10 @@ public class CarPlayService extends Service implements DongleListener,
 
     private synchronized void disconnect() {
         handler.removeCallbacks(retry);
+        handler.removeCallbacks(watchdog);
+        handler.removeCallbacks(audioToUsb);
+        phoneConnected = false;
+        phoneConnectedAt = 0;
         videoActive = false;
         inCall = false;
         callOnCarBluetooth = false;
@@ -290,6 +382,143 @@ public class CarPlayService extends Service implements DongleListener,
         public void run() { connect(); }
     };
 
+    /**
+     * 2.3-test3 : mise au repos. Plus de recherche du dongle, plus de demandes d'image, ecran
+     * CarPlay ferme (il n'empeche plus l'ecran de s'eteindre), decodeur libere, service arrete.
+     */
+    private boolean resting;
+    private void goToRest(String why) {
+        if (resting) return;
+        resting = true;
+        endVideoSession();
+        BootLog.add(this, "FK2Play au repos (" + why + ") : tout est libere", "FK2Play resting (" + why + "): everything released");
+        disconnect();
+        video.dropDecoder();
+        Ui u = ui;
+        if (u != null) u.onRest();
+        handler.removeCallbacks(bootLaunch);
+        handler.removeCallbacks(alive);
+        handler.postDelayed(rest, 500);
+    }
+
+    private final Runnable rest = new Runnable() {
+        public void run() { stopSelf(); }
+    };
+
+    /** Signe de vie toutes les 30 s (dernier etat connu si le Honda s'endort ou coupe le courant). */
+    private final Runnable alive = new Runnable() {
+        public void run() {
+            checkSleep();
+            BootLog.alive(CarPlayService.this, Tr.s("ecran CarPlay ", "CarPlay screen ")
+                    + (ui != null ? Tr.s("affiche", "shown") : Tr.s("cache", "hidden"))
+                    + Tr.s(", dongle ", ", dongle ") + (session != null ? Tr.s("connecte", "connected") : Tr.s("absent", "absent"))
+                    + ", iPhone " + (phoneConnected ? Tr.s("connecte", "connected") : Tr.s("absent", "absent"))
+                    + (inCall ? Tr.s(", en appel", ", in a call") : "")
+                    + Tr.s(", image ", ", video ") + (videoActive ? Tr.s("oui", "yes") : Tr.s("non", "no"))
+                    + (HondaWatch.lastChange() != null
+                        ? Tr.s(" ; dernier changement Honda ", " ; last Honda change ") + HondaWatch.lastChange() : ""));
+            handler.postDelayed(this, ALIVE_MS);
+        }
+    };
+
+    /**
+     * Le temps « eveille » (uptime) s'arrete pendant la veille du Honda, pas le temps reel
+     * (elapsedRealtime) : un ecart entre les deux depuis le dernier controle = une veille.
+     */
+    private void checkSleep() {
+        long up = android.os.SystemClock.uptimeMillis();
+        long el = android.os.SystemClock.elapsedRealtime();
+        if (aliveUptime != 0) {
+            long slept = (el - aliveElapsed) - (up - aliveUptime);
+            if (slept > 20000) {
+                BootLog.add(this, "Reprise apres une veille de " + slept / 60000 + " min " + (slept / 1000) % 60 + " s",
+                        "Resumed after sleeping " + slept / 60000 + " min " + (slept / 1000) % 60 + " s");
+            }
+        }
+        aliveUptime = up;
+        aliveElapsed = el;
+    }
+
+    /**
+     * Demarrage complet du Honda : ouvre l'ecran CarPlay si le dongle est branche et que rien
+     * ne l'a deja ouvert (LastMode). Attend le dongle jusqu'a 60 s ; sans dongle, on s'arrete.
+     */
+    private final Runnable bootLaunch = new Runnable() {
+        public void run() {
+            if (uiEverShown) return;
+            if (findDongle() != null || simFile != null) {
+                BootLog.add(CarPlayService.this, "Demarrage automatique : ouverture de l'ecran CarPlay",
+                        "Auto start: opening the CarPlay screen");
+                startActivity(new Intent(CarPlayService.this, CarPlayActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            } else if (android.os.SystemClock.uptimeMillis() < bootLaunchDeadline) {
+                handler.postDelayed(this, 2000);
+            } else {
+                BootLog.add(CarPlayService.this, "Demarrage automatique : pas de dongle, arret",
+                        "Auto start: no dongle, stopping");
+                if (ui == null && session == null) stopSelf();
+            }
+        }
+    };
+
+    /**
+     * Surveillance (reglage « Surveillance de CarPlay ») : dongle pret mais aucun iPhone apres
+     * le delai -> on redemande la connexion sans fil ; toujours rien au delai suivant -> on
+     * rouvre la session avec le dongle (2 fois au plus, puis seulement les redemandes).
+     */
+    private final Runnable watchdog = new Runnable() {
+        public void run() {
+            long ms = readSeconds("carplay_watchdog", 30) * 1000L;
+            DongleSession s = session;
+            if (ms <= 0 || s == null || phoneConnected) return;
+            watchdogStep++;
+            if (watchdogStep % 2 == 1 || watchdogRestarts >= MAX_WATCHDOG_RESTARTS) {
+                BootLog.add(CarPlayService.this, "Surveillance : pas d'iPhone, nouvelle demande de connexion",
+                        "Watchdog: no iPhone, asking it to connect again");
+                s.sendCommand(Msg.CMD_WIFI_CONNECT);
+                handler.postDelayed(this, ms);
+            } else {
+                watchdogRestarts++;
+                BootLog.add(CarPlayService.this, "Surveillance : pas d'iPhone, relance du dongle (" + watchdogRestarts + ")",
+                        "Watchdog: no iPhone, restarting the dongle session (" + watchdogRestarts + ")");
+                status(Tr.s("iPhone absent : relance de la session...", "No iPhone: restarting the session..."), true, false);
+                disconnect();
+                handler.postDelayed(retry, 1000);
+            }
+        }
+    };
+
+    private void armWatchdog() {
+        handler.removeCallbacks(watchdog);
+        long ms = readSeconds("carplay_watchdog", 30) * 1000L;
+        if (ms > 0 && !phoneConnected) handler.postDelayed(watchdog, ms);
+    }
+
+    /**
+     * iPhone connecte : on redit au dongle d'envoyer le son par l'USB (et non par le
+     * Bluetooth). L'iPhone choisit parfois sa sortie audio apres coup (HandsFreeLink deja
+     * connecte au demarrage lent du Honda) : on le repete 1 s puis 5 s apres la connexion.
+     */
+    private int audioToUsbLeft;
+    private final Runnable audioToUsb = new Runnable() {
+        public void run() {
+            DongleConfig c = config;
+            DongleSession s = session;
+            if (s == null || !phoneConnected || inCall || callOnCarBluetooth || !c.audioOverUsb) return;
+            s.sendCommand(Msg.CMD_AUDIO_TRANSFER_OFF);
+            if (--audioToUsbLeft > 0) handler.postDelayed(this, 4000);
+        }
+    };
+
+    private int readSeconds(String key, int def) {
+        try {
+            return Integer.parseInt(PreferenceManager.getDefaultSharedPreferences(this)
+                    .getString(key, String.valueOf(def)));
+        } catch (RuntimeException e) {
+            return def;
+        }
+    }
+
     private UsbDevice findDongle() {
         for (UsbDevice d : usb.getDeviceList().values()) {
             if (UsbTransport.isDongle(d)) return d;
@@ -314,6 +543,24 @@ public class CarPlayService extends Service implements DongleListener,
         }
     }
 
+    /**
+     * 2.3-test2 : mise en veille / reveil du Honda (logo Type R au redemarrage = reprise).
+     * Pendant la veille, la surveillance ne relance plus le dongle : le Honda doit pouvoir
+     * s'endormir sans que FK2Play occupe l'USB.
+     */
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                BootLog.add(CarPlayService.this, "Ecran du Honda eteint (mise en veille)", "Honda screen off (going to sleep)");
+                handler.removeCallbacks(watchdog);
+            } else {
+                BootLog.add(CarPlayService.this, "Ecran du Honda rallume (reprise)", "Honda screen on (resume)");
+                armWatchdog();
+            }
+        }
+    };
+
     private final BroadcastReceiver usbReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
@@ -328,7 +575,7 @@ public class CarPlayService extends Service implements DongleListener,
                     if (ui == null) {
                         // Dongle retire pendant que FK2Play est en arriere-plan : on s'arrete.
                         // Le rebranchement relancera FK2Play automatiquement.
-                        stopSelf();
+                        goToRest(Tr.s("dongle debranche, ecran CarPlay cache", "dongle unplugged, CarPlay screen hidden"));
                     } else {
                         status(Tr.s("Dongle debranche", "Dongle unplugged"), true, false);
                         handler.postDelayed(retry, RETRY_MS);
@@ -346,13 +593,33 @@ public class CarPlayService extends Service implements DongleListener,
                 : Tr.s("Telephone connecte", "Phone connected");
         baseStatus = null;
         status(s, false, true);
+        phoneConnected = true;
+        phoneConnectedAt = android.os.SystemClock.uptimeMillis();
+        video.phoneConnected();
+        watchdogRestarts = 0;
+        watchdogStep = 0;
+        BootLog.add(this, "iPhone connecte : " + s, "iPhone connected: " + s);
+        handler.post(new Runnable() {
+            public void run() {
+                handler.removeCallbacks(watchdog);
+                handler.removeCallbacks(audioToUsb);
+                audioToUsbLeft = 2;
+                handler.postDelayed(audioToUsb, 1000);
+            }
+        });
     }
 
     @Override
     public void onPhoneDisconnected() {
         audio.stopAll();
         videoActive = false;
+        phoneConnected = false;
+        endVideoSession();
+        BootLog.add(this, "iPhone deconnecte", "iPhone disconnected");
         status(Tr.s("iPhone deconnecte - en attente...", "iPhone disconnected - waiting..."), true, false);
+        handler.post(new Runnable() {
+            public void run() { armWatchdog(); }
+        });
     }
 
     @Override
@@ -368,8 +635,8 @@ public class CarPlayService extends Service implements DongleListener,
     }
 
     @Override
-    public void onAudio(int decodeType, byte[] data, int off, int len) {
-        audio.write(decodeType, data, off, len);
+    public void onAudio(int audioType, int decodeType, byte[] data, int off, int len) {
+        audio.write(audioType, decodeType, data, off, len);
     }
 
     @Override
@@ -378,6 +645,10 @@ public class CarPlayService extends Service implements DongleListener,
         DongleConfig c = config;
         switch (cmd) {
             case Msg.AUDIO_PHONECALL_START:
+                BootLog.add(this, "Appel : debut" + (inCall ? " (deja en appel : double appel)" : "")
+                        + (ui != null ? ", ecran CarPlay affiche" : ", ecran CarPlay cache"),
+                        "Call: start" + (inCall ? " (already in a call: second call)" : "")
+                        + (ui != null ? ", CarPlay screen shown" : ", CarPlay screen hidden"));
                 if (!inCall) {
                     returnAfterCall = ui != null
                             || android.os.SystemClock.uptimeMillis() - lastUiShown < RECENT_UI_MS;
@@ -396,6 +667,8 @@ public class CarPlayService extends Service implements DongleListener,
                 }
                 break;
             case Msg.AUDIO_PHONECALL_STOP:
+                BootLog.add(this, "Appel : fin" + (inCall ? "" : " (aucun debut recu)"),
+                        "Call: end" + (inCall ? "" : " (no start received)"));
                 Stats.callEnded();
                 inCall = false;
                 if (m != null) m.stop();
@@ -410,6 +683,15 @@ public class CarPlayService extends Service implements DongleListener,
                 }
                 returnAfterCall = false;
                 handler.postDelayed(stopBackgroundDecode, BACKGROUND_DECODE_GRACE_MS);
+                // 2.3-test2 : apres un appel (surtout un double appel ou un appel commence hors de la
+                // voiture), l'iPhone peut garder le son sur le Bluetooth : on redemande l'USB 1 s et 5 s apres.
+                handler.post(new Runnable() {
+                    public void run() {
+                        handler.removeCallbacks(audioToUsb);
+                        audioToUsbLeft = 2;
+                        handler.postDelayed(audioToUsb, 1000);
+                    }
+                });
                 break;
             case Msg.AUDIO_MEDIA_START:
                 // La radio Honda a pu reprendre la main : FK2Play redevient le lecteur actif
@@ -433,6 +715,18 @@ public class CarPlayService extends Service implements DongleListener,
         if (message.startsWith(DongleSession.READY_PREFIX_FR) || message.startsWith(DongleSession.READY_PREFIX_EN)) {
             status(message, true, false);
             handler.post(claimMediaKeys);
+            BootLog.add(this, "Dongle pret", "Dongle ready");
+            // Une fois par lancement, puis seulement si les reglages ont change (journal limite a 30 lignes).
+            final String settings = ActiveSettings.compact(this);
+            if (!settings.equals(lastLoggedSettings)) {
+                lastLoggedSettings = settings;
+                BootLog.add(this, "Reglages : " + settings, "Settings: " + settings);
+            }
+            String why = fpsReason;
+            if (why != null) BootLog.add(this, why, why);
+            handler.post(new Runnable() {
+                public void run() { armWatchdog(); }
+            });
         }
         else status(message, false, false);
     }
@@ -440,6 +734,7 @@ public class CarPlayService extends Service implements DongleListener,
     @Override
     public void onError(Exception e) {
         android.util.Log.w("FK2Play", "Erreur session", e);
+        BootLog.add(this, "Erreur dongle : " + e.getMessage(), "Dongle error: " + e.getMessage());
         videoActive = false;
         inCall = false;
         status(Tr.s("Erreur : ", "Error: ") + e.getMessage() + Tr.s(" - nouvelle tentative...", " - retrying..."), true, false);
@@ -457,9 +752,63 @@ public class CarPlayService extends Service implements DongleListener,
         if (s != null) s.sendCommand(Msg.CMD_REQUEST_KEYFRAME);
     }
 
+    /** 2.3-test2 : relances de session pour ecran noir (2 au plus toutes les 5 min). */
+    private int blackRestarts;
+    private long blackRestartWindow;
+
+    @Override
+    public void onBlackScreen(final int step, final String detail) {
+        String[] fr = {"", "nouvelle demande d'image", "decodeur logiciel recree", "relance de la session"};
+        String[] en = {"", "asking for a new frame", "software decoder recreated", "restarting the session"};
+        BootLog.add(this, "Ecran noir (" + detail + ") : " + fr[step], "Black screen (" + detail + "): " + en[step]);
+        if (step < 3) return;
+        handler.post(new Runnable() {
+            public void run() {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - blackRestartWindow > 300000) { blackRestartWindow = now; blackRestarts = 0; }
+                if (inCall || ui == null || session == null || blackRestarts >= 2) {
+                    BootLog.add(CarPlayService.this, "Ecran noir : pas de relance (appel en cours ou deja 2 relances)",
+                            "Black screen: no restart (call in progress or already 2 restarts)");
+                    return;
+                }
+                blackRestarts++;
+                status(Tr.s("Image perdue : relance de la session...", "Video lost: restarting the session..."), true, false);
+                disconnect();
+                handler.postDelayed(retry, 1000);
+            }
+        });
+    }
+
+    /** 2.3-test3 : premiere image de la session a l'ecran (combien de temps apres l'iPhone). */
+    @Override
+    public void onFirstImage(String decoder) {
+        long at = phoneConnectedAt;
+        String delay = at == 0 ? "" : String.format(java.util.Locale.US, ", %.1f s",
+                (android.os.SystemClock.uptimeMillis() - at) / 1000f);
+        String after = at == 0 ? "" : delay;
+        BootLog.add(this, "Premiere image affichee (" + decoder + (at == 0 ? "" : after + " apres l'iPhone") + ")",
+                "First image shown (" + decoder + (at == 0 ? "" : after + " after the iPhone") + ")");
+        String sps = com.fk2play.video.SpsFixer.lastInfo;
+        if (sps != null) {
+            String state = VideoPipeline.immediateDisplay ? "" : Tr.s(" (affichage immediat desactive)", " (immediate display disabled)");
+            BootLog.add(this, sps + state, sps + state);
+        }
+    }
+
     @Override
     public void onDecoderStatus(String s) {
         android.util.Log.i("FK2Play", s);
+        Boolean hw = VideoPipeline.hardwareWorks;
+        if (hw != null) {
+            SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(this);
+            if (p.getBoolean(PREF_HW_CONFIRMED, false) != hw) {
+                p.edit().putBoolean(PREF_HW_CONFIRMED, hw).apply();
+                BootLog.add(this, hw ? "Decodeur materiel confirme : 60 i/s a la prochaine connexion (reglage Auto)"
+                                : "Decodeur materiel en echec : 30 i/s a la prochaine connexion (reglage Auto)",
+                        hw ? "Hardware decoder confirmed: 60 fps from the next connection (Auto setting)"
+                                : "Hardware decoder failed: 30 fps from the next connection (Auto setting)");
+            }
+        }
         if (s.startsWith(VideoPipeline.NO_DECODER_FR) || s.startsWith(VideoPipeline.NO_DECODER_EN)) status(s, true, false);
     }
 
@@ -477,7 +826,6 @@ public class CarPlayService extends Service implements DongleListener,
         try {
             c.width = Integer.parseInt(wh[0]);
             c.height = Integer.parseInt(wh[1]);
-            c.fps = Integer.parseInt(p.getString("fps", "30"));
         } catch (Exception ignored) { }
         c.handDrive = p.getBoolean("right_hand_drive", false) ? 1 : 0;
         c.nightMode = p.getBoolean("night_mode", false);
@@ -489,6 +837,33 @@ public class CarPlayService extends Service implements DongleListener,
         c.adaptiveVideo = p.getBoolean("adaptive_video", true);
         String dt = p.getString("display_thread", "auto");
         VideoPipeline.preferHardware = !"sw".equals(p.getString("video_decoder", "auto"));
+        // 2.3 : « Auto » = 60 i/s quand le decodeur materiel du Tegra est disponible (defilement
+        // et reponse au toucher plus fluides), sinon 30 (le decodage logiciel ne suit pas 60).
+        String fps = p.getString("fps", "auto");
+        if ("auto".equals(fps)) {
+            boolean hwPref = VideoPipeline.preferHardware, hwOk = com.fk2play.video.OmxDecoder.isAvailable(),
+                    hwSeen = p.getBoolean(PREF_HW_CONFIRMED, false);
+            c.fps = hwPref && hwOk && hwSeen ? 60 : 30;
+            // 3.0 : pourquoi Auto a choisi 30 ou 60 (lu dans le journal a « Dongle pret »).
+            fpsReason = c.fps == 60 ? Tr.s("Auto -> 60 i/s (decodeur materiel confirme)", "Auto -> 60 fps (hardware decoder confirmed)")
+                    : Tr.s("Auto -> 30 i/s : ", "Auto -> 30 fps: ") + (!hwPref ? Tr.s("materiel desactive dans les reglages", "hardware disabled in settings")
+                    : !hwOk ? Tr.s("decodeur materiel indisponible", "hardware decoder unavailable")
+                    : Tr.s("decodeur materiel pas encore confirme (60 i/s a la connexion suivante)", "hardware decoder not confirmed yet (60 fps from the next connection)"));
+        } else {
+            try { c.fps = Integer.parseInt(fps); } catch (NumberFormatException e) { c.fps = 30; }
+            fpsReason = Tr.s("Images/s choisies a la main : ", "Frame rate set by hand: ") + c.fps;
+        }
+        Stats.requestedFps = c.fps;
+        // 3.0 : la reserve du dongle (mediaDelay) reste a 300 ms : 150 ms faisait decrocher le
+        // dongle en voiture, et le delai au toucher venait du decodeur, pas du dongle.
+        c.mediaDelayMs = 300;
+        VideoPipeline.immediateDisplay = p.getBoolean("immediate_display", true);
+        com.fk2play.audio.AudioOutput.duckDuringAlerts = p.getBoolean("alert_duck", true);
+        try {
+            com.fk2play.audio.AudioOutput.prebufferMs = Integer.parseInt(p.getString("audio_prebuffer", "150"));
+        } catch (NumberFormatException e) {
+            com.fk2play.audio.AudioOutput.prebufferMs = 150;
+        }
         VideoPipeline.forceDisplayThread = "on".equals(dt) ? Boolean.TRUE : "off".equals(dt) ? Boolean.FALSE : null;
         try {
             com.fk2play.video.FfmpegDecoder.forcedFormat = Integer.parseInt(p.getString("video_format", "0"));

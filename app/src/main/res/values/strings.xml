@@ -17,12 +17,16 @@
         <item>480x288</item>
     </string-array>
     <string-array name="fps_labels">
+        <item>Auto (60 fps with the hardware decoder)</item>
+        <item>60 fps</item>
         <item>30 fps</item>
         <item>25 fps</item>
         <item>20 fps</item>
         <item>15 fps</item>
     </string-array>
     <string-array name="fps_values">
+        <item>auto</item>
+        <item>60</item>
         <item>30</item>
         <item>25</item>
         <item>20</item>
@@ -179,4 +183,77 @@
     <string name="pref_title_51">5 GHz Wi-Fi (wireless)</string>
     <string name="pref_summary_52">Untick for 2.4 GHz if the connection drops</string>
     <string name="pref_title_53">Right-hand drive (UK)</string>
+    <string name="pref_title_54">Start-up</string>
+    <string name="pref_title_55">Automatic start</string>
+    <string name="pref_summary_56">Opens CarPlay by itself after a full Honda Connect boot, if the dongle is plugged in</string>
+    <string name="pref_title_57">Automatic start delay</string>
+    <string name="pref_summary_58">Wait before opening the CarPlay screen</string>
+    <string name="pref_title_59">CarPlay watchdog</string>
+    <string name="pref_summary_60">If no iPhone connects: ask again, then restart the dongle session</string>
+    <string name="pref_title_61">Steering wheel refresh</string>
+    <string name="pref_summary_62">Reminds the Honda regularly that CarPlay is on screen (track keys)</string>
+    <string name="pref_title_63">Start-up log</string>
+    <string name="pref_summary_64">Empty for now (tap to see the whole log)</string>
+    <string name="pref_title_65">Full Honda Connect boots</string>
+    <string name="pref_summary_66">None since installation</string>
+    <string-array name="auto_start_delay_labels">
+        <item>3 seconds</item>
+        <item>8 seconds (default)</item>
+        <item>15 seconds</item>
+        <item>30 seconds</item>
+    </string-array>
+    <string-array name="auto_start_delay_values">
+        <item>3</item>
+        <item>8</item>
+        <item>15</item>
+        <item>30</item>
+    </string-array>
+    <string-array name="carplay_watchdog_labels">
+        <item>Off</item>
+        <item>20 seconds</item>
+        <item>30 seconds (default)</item>
+        <item>60 seconds</item>
+    </string-array>
+    <string-array name="carplay_watchdog_values">
+        <item>0</item>
+        <item>20</item>
+        <item>30</item>
+        <item>60</item>
+    </string-array>
+    <string-array name="sw_refresh_labels">
+        <item>Off (as in 2.2)</item>
+        <item>Every 2 seconds</item>
+        <item>Every 5 seconds (default)</item>
+        <item>Every 10 seconds</item>
+    </string-array>
+    <string-array name="sw_refresh_values">
+        <item>0</item>
+        <item>2</item>
+        <item>5</item>
+        <item>10</item>
+    </string-array>
+    <string name="pref_summary_67">Auto: 60 fps when the hardware decoder works (smoother scrolling), 30 otherwise</string>
+    <string name="pref_title_68">Lower the music during alerts</string>
+    <string name="pref_summary_69">Message sound, camera shutter, navigation: the music is lowered instead of being cut</string>
+    <string name="pref_title_70">Audio reserve</string>
+    <string name="pref_summary_71">Absorbs iPhone Wi-Fi hiccups (photo, message). More = fewer dropouts, slightly later sound</string>
+    <string name="pref_title_72">Sound</string>
+    <string name="pref_title_73">Touch</string>
+    <string-array name="audio_prebuffer_labels">
+        <item>None (as in 2.2)</item>
+        <item>150 ms (default)</item>
+        <item>300 ms</item>
+    </string-array>
+    <string-array name="audio_prebuffer_values">
+        <item>0</item>
+        <item>150</item>
+        <item>300</item>
+    </string-array>
+    <string name="pref_title_74">Active settings</string>
+    <string name="pref_summary_75">Tap to see every setting in use (photo to send for help). Also written in the start-up log at each connection</string>
+    <string name="pref_title_76">Video smoothness</string>
+    <string name="pref_title_79">Immediate display (Tegra)</string>
+    <string name="pref_title_81">Honda Connect state</string>
+    <string name="pref_summary_82">Internal state read from the Honda every second (tap to see it all). Every change is written in the start-up log: it shows what the Honda does when the ignition is switched off</string>
+    <string name="pref_summary_80">Tells the hardware decoder to show each frame without holding a reserve: much less delay after a touch. Untick if the picture freezes</string>
 </resources>

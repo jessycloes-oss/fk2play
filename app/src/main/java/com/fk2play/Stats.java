@@ -30,6 +30,7 @@ public final class Stats {
     public static synchronized void frameShown(long arrivalNs, long decodeNs) {
         long now = SystemClock.uptimeMillis();
         long lat = (System.nanoTime() - arrivalNs) / 1000000L;
+        VideoQuality.shown(lat);
         shown++;
         latSum += lat;
         if (lat > latMax) latMax = lat;
@@ -49,10 +50,10 @@ public final class Stats {
         flushIfDue(now);
     }
 
-    public static synchronized void frameDropped(int n) { dropped += n; }
+    public static synchronized void frameDropped(int n) { dropped += n; VideoQuality.dropped(n); }
 
     /** Image decodee mais non affichee (rattrapage d'un retard). */
-    public static synchronized void frameSkipped() { skipped++; }
+    public static synchronized void frameSkipped() { skipped++; VideoQuality.skipped(); }
 
     /** Derniere image reaffichee instantanement au retour sur l'ecran CarPlay. */
     public static synchronized void imageReshown() {
@@ -73,6 +74,42 @@ public final class Stats {
         long us = ns / 1000L;
         touchSum += us;
         if (us > touchMax) touchMax = us;
+    }
+
+    // 2.3 : diagnostic du tactile (cumule depuis le lancement, affiche dans les reglages)
+    private static int tGestures, tMoves, tSkipped, tLate;
+    private static long tLastEvt, tMaxGap;
+    /** Requested frame rate of the current session (Diagnostic). */
+    public static volatile int requestedFps;
+
+    /**
+     * Evenement tactile recu par l'ecran CarPlay. Un ecart de plus de 50 ms entre deux
+     * glissements veut dire que le Honda Connect a livre le geste en retard (processeur occupe).
+     */
+    public static synchronized void touchEvent(int action, boolean skipped) {
+        long now = SystemClock.uptimeMillis();
+        if (action == com.fk2play.protocol.Msg.TOUCH_DOWN) {
+            tGestures++;
+        } else if (action == com.fk2play.protocol.Msg.TOUCH_MOVE) {
+            if (skipped) tSkipped++;
+            else tMoves++;
+            long gap = now - tLastEvt;
+            if (tLastEvt != 0 && gap > 50) tLate++;
+            if (tLastEvt != 0 && gap > tMaxGap && gap < 2000) tMaxGap = gap;
+        }
+        tLastEvt = action == com.fk2play.protocol.Msg.TOUCH_UP ? 0 : now;
+    }
+
+    public static synchronized String touchDiagnostic() {
+        return com.fk2play.Tr.s("Gestes : ", "Gestures: ") + tGestures
+                + com.fk2play.Tr.s(", glissements envoyes : ", ", moves sent: ") + tMoves
+                + com.fk2play.Tr.s(" (identiques ignores : ", " (duplicates skipped: ") + tSkipped + ")"
+                + com.fk2play.Tr.s("\nGlissements livres en retard par le Honda (> 50 ms) : ",
+                        "\nMoves delivered late by the Honda (> 50 ms): ") + tLate
+                + com.fk2play.Tr.s(" (pire : ", " (worst: ") + tMaxGap + " ms)"
+                + "\n" + VideoQuality.reactionDiagnostic()
+                + (requestedFps > 0 ? com.fk2play.Tr.s("\nImage demandee a l'iPhone : ", "\nFrame rate asked from the iPhone: ")
+                        + requestedFps + com.fk2play.Tr.s(" i/s", " fps") : "");
     }
 
     public static synchronized void audioWrite(long ns) {

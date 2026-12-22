@@ -13,9 +13,11 @@ using namespace android;
 
 namespace {
 
-constexpr std::size_t kMaxQueuedBuffers = 8;
+// 3.0 : 16 au lieu de 8. A 60 i/s, 8 images ne faisaient que 133 ms : la file etait videe (puis
+// attente d'une image cle = saccade) des le moindre pic. La limite de retard reste 250 ms.
+constexpr std::size_t kMaxQueuedBuffers = 16;
 constexpr int64_t kMaxQueuedDurationUs = 250000;
-constexpr std::size_t kMaxSyncWaitBuffers = 8;
+constexpr std::size_t kMaxSyncWaitBuffers = 16;
 constexpr auto kMaxSyncWait = std::chrono::milliseconds(250);
 
 } // namespace

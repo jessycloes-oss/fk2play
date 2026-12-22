@@ -39,11 +39,11 @@ public class ProtocolTest {
 
     static class Recorder implements DongleListener {
         final BlockingQueue<String> events = new LinkedBlockingQueue<String>();
-        byte[] lastVideo; int lastAudioType = -1; int lastAudioLen;
+        byte[] lastVideo; int lastAudioType = -1; int lastAudioLen; int lastAudioStream = -1;
         public void onPhoneConnected(int t, boolean w) { events.add("connected:" + t + ":" + w); }
         public void onPhoneDisconnected() { events.add("disconnected"); }
         public void onVideo(int w, int h, byte[] d, int o, int l) { lastVideo = Arrays.copyOfRange(d, o, o + l); events.add("video:" + w + "x" + h + ":" + l); }
-        public void onAudio(int t, byte[] d, int o, int l) { lastAudioType = t; lastAudioLen = l; events.add("audio:" + t + ":" + l); }
+        public void onAudio(int at, int t, byte[] d, int o, int l) { lastAudioStream = at;  lastAudioType = t; lastAudioLen = l; events.add("audio:" + t + ":" + l); }
         public void onAudioCommand(int c) { events.add("audiocmd:" + c); }
         public void onStatus(String m) { }
         public void onError(Exception e) { events.add("error:" + e.getMessage()); }
@@ -104,6 +104,12 @@ public class ProtocolTest {
         ByteBuffer ab = le(12 + pcm.length); ab.putInt(4).putFloat(1f).putInt(1).put(pcm);
         tr.dongleSends(new Msg(Msg.AUDIO_DATA, ab.array()));
         check(rec.next().equals("audio:4:4096"), "AUDIO_DATA PCM 48 kHz");
+        check(rec.lastAudioStream == 1, "AUDIO_DATA : flux principal (audioType 1)");
+
+        // 2.3 : alerte (SMS, appareil photo) envoyee en meme temps que la musique, flux 2
+        ByteBuffer ab2 = le(12 + 1024); ab2.putInt(2).putFloat(1f).putInt(2).put(new byte[1024]);
+        tr.dongleSends(new Msg(Msg.AUDIO_DATA, ab2.array()));
+        check(rec.next().equals("audio:2:1024") && rec.lastAudioStream == 2, "AUDIO_DATA : flux alerte (audioType 2) distingue");
 
         ByteBuffer cb = le(13); cb.putInt(5).putFloat(0f).putInt(3).put((byte) Msg.AUDIO_SIRI_START);
         tr.dongleSends(new Msg(Msg.AUDIO_DATA, cb.array()));

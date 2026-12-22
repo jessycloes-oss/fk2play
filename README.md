@@ -1,10 +1,16 @@
 # FK2Play — Apple CarPlay sur le Honda Connect (Android 4.0.4)
 
-![statut](https://img.shields.io/badge/version-2.2%20stable-brightgreen)
+![statut](https://img.shields.io/badge/version-3.0%20stable-brightgreen)
 ![android](https://img.shields.io/badge/Android-4.0.4%20(API%2015)-green)
 ![licence](https://img.shields.io/badge/licence-MIT-blue)
 
 > [!NOTE]
+> **Version 3.0 (22 décembre 2026).** Vidéo jusqu'à 60 images/s, son sans coupure pendant les alertes,
+> démarrage automatique après un démarrage complet du Honda, écran noir après un double appel réparé,
+> touches du volant plus fiables, diagnostics complets. Détails dans le [CHANGELOG](CHANGELOG.md).
+> **Problème connu** : sur certains modèles, FK2Play revient par-dessus la radio Honda
+> ([#5](../../issues/5), [#6](../../issues/6)) ; débranchez le dongle pour écouter la radio, correction prévue en 3.1.
+>
 > **Version 2.2 (18 novembre 2026) — interface en anglais.** FK2Play suit la langue de l'autoradio :
 > français si le Honda Connect est en français, anglais sinon. Modes d'emploi en anglais dans la release.
 > Rien ne change pour la vidéo, le son ni le dongle.
@@ -13,7 +19,7 @@
 > par la puce vidéo du Tegra 3 (30 images/s, 0 image perdue). Validée en voiture sur une Civic Type R
 > FK2 (Honda Connect RC3, build 09.08C.00.1123) : CarPlay sans fil, image fluide, tactile, musique,
 > appels via le kit mains libres d'origine et **touches du volant** (volume, piste suivante / précédente).
-> Les autres versions (RC5 à RC8) et les autres modèles restent à confirmer : vos
+> Des utilisateurs l'ont aussi fait fonctionner sur HR-V, CR-V, Jazz et Civic IX (voir plus bas) : vos
 > [rapports de test](../../issues/new?template=rapport-de-test.yml) sont les bienvenus.
 > Utilisation à vos risques ; faites l'installation **à l'arrêt**.
 
@@ -38,7 +44,7 @@ Dernière version : page [**Releases**](../../releases).
 | Fichier | Usage |
 |---|---|
 | `HondaAppCenter_A1.apk` | FK2Play **déjà renommé** pour l'installateur du Honda Connect : à copier tel quel à la racine d'une clé USB FAT32. |
-| `FK2Play-2.2.apk` | Le même fichier sous son vrai nom. |
+| `FK2Play-3.0.apk` | Le même fichier sous son vrai nom. |
 | `Mode_emploi_FK2Play_toutes_versions.pdf` | Mode d'emploi pour toutes les versions RC (RC3 à RC8). |
 | `Mode_emploi_FK2Play_RC3.pdf` | Mode d'emploi illustré, réservé aux Honda Connect **RC3** (build `09.08C.00.xxxx`). |
 | `User_guide_FK2Play_all_versions.pdf` / `User_guide_FK2Play_RC3.pdf` | Les mêmes modes d'emploi **en anglais**. |
@@ -86,6 +92,10 @@ et les touches du volant d'origine (validé en voiture en mode « tout Bluetooth
 et connexion continuent pendant que vous utilisez les réglages ou une autre appli ; l'icône FK2Play (ou sa
 notification) ramène l'image.
 
+**Images par seconde** (3.0, validé en voiture) : 60 images/s demandées à l'iPhone quand le décodeur
+matériel a fonctionné une première fois (donc à partir de la 2ᵉ connexion), 30 sinon. Réglage *Vidéo →
+Images par seconde* pour forcer 30 ou 60.
+
 **Décodage vidéo matériel** (2.1, validé en voiture) : l'image H.264 est décodée par la puce vidéo
 du Tegra 3 (`OMX.Nvidia.h264.decode`) et affichée directement : 30 images/s, processeur soulagé. Repli
 automatique sur le décodage logiciel (FFmpeg) si le matériel n'est pas disponible. Vérification :
@@ -106,9 +116,17 @@ reçues »). Les touches piste ne pilotent CarPlay que lorsque son écran est af
 Connect est réglé en français, et en anglais dans toutes les autres langues (`res/values` = anglais,
 `res/values-fr` = français ; textes du code Java dans `Tr.s(fr, en)`).
 
-**Pas encore vérifié** :
-- les versions RC5 à RC8 et les autres modèles (HR-V, CR-V, Jazz…) ;
-- les longs trajets (stabilité sur la durée, chauffe).
+**Retours d'utilisateurs avec la 2.2** (merci à eux ; 3.0 pas encore testée sur ces modèles) :
+
+| Voiture | Version | Résultat |
+|---|---|---|
+| Jazz 3 ([#7](../../issues/7)) | RC3 | CarPlay, image, tactile et musique OK |
+| HR-V 2018 ([#6](../../issues/6)) | RC6.1 | Tout fonctionne, sauf le retour par-dessus la radio |
+| HR-V 2016 ([#4](../../issues/4)) | RC6 | OK, avec un réglage « tout Bluetooth » détaillé dans l'issue |
+| CR-V 4 ([#1](../../issues/1)) | RC5 | CarPlay, tactile et musique OK, image saccadée |
+| Civic IX ([#1](../../issues/1)) | RC6 | CarPlay OK, son et image saccadés |
+
+**Pas encore vérifié** : les versions RC7 et RC8.
 
 ## Signaler un essai
 
@@ -170,13 +188,18 @@ FK2Play est un projet indépendant, **non affilié** à Apple, Honda ni Carlinki
 ## English
 
 > [!NOTE]
+> **Version 3.0 (Dec 22, 2026).** Up to 60 fps, no more audio dropouts during alerts, automatic start after a full
+> Honda boot, black screen after a second call fixed, more reliable steering-wheel buttons, full diagnostics.
+> **Known issue**: on some models FK2Play comes back over the Honda radio ([#5](../../issues/5), [#6](../../issues/6));
+> unplug the dongle to listen to the radio, a fix is planned for 3.1.
+>
 > **Version 2.2 (Nov 18, 2026) — English interface.** FK2Play now follows the head unit language: everything
 > (settings, status messages, diagnostics, microphone test) is in **English**, or in French when the Honda Connect
 > is set to French. **English user guides** (PDF) are included in the release.
 > Built on 2.1 (hardware video decoding on the Tegra 3, 30 fps, based on MaKi83's omxvideocodec from OpenDroidAuto,
 > reused with his permission), validated in a Civic Type R FK2 (Honda Connect RC3): wireless CarPlay, smooth video,
 > touch, music, calls through the stock hands-free kit and **steering-wheel buttons**.
-> Other RC versions and models still need confirmation: [test reports](../../issues/new?template=rapport-de-test.yml) are welcome.
+> Users also report it working on HR-V, CR-V, Jazz and Civic IX (RC3 to RC6.1): [test reports](../../issues/new?template=rapport-de-test.yml) are welcome.
 > Use at your own risk and install **while parked**.
 
 FK2Play brings **Apple CarPlay** to the stock first-generation **Honda Connect** head unit (2015-2017 Civic incl. Type R FK2,
@@ -192,7 +215,7 @@ install on the Honda Connect. FK2Play replaces it: it drives the dongle over USB
 | File | Use |
 |---|---|
 | `HondaAppCenter_A1.apk` | FK2Play **already renamed** for the Honda Connect installer: copy it as is to the root of a FAT32 USB stick. |
-| `FK2Play-2.2.apk` | The same file under its real name. |
+| `FK2Play-3.0.apk` | The same file under its real name. |
 | `User_guide_FK2Play_all_versions.pdf` | English user guide for all RC versions (RC3 to RC8). |
 | `User_guide_FK2Play_RC3.pdf` | Illustrated English guide for **RC3** head units (build `09.08C.00.xxxx`). |
 
@@ -214,5 +237,6 @@ Official signing certificate SHA-256: `8D:F7:C2:BD:D0:F1:B9:3E:DF:61:1F:5D:22:06
 - **Hardware decoding**: check *Settings → Diagnostics → Active video decoder* (`Hardware: OMX.Nvidia.h264.decode`). If the picture looks wrong, set *Video decoder* to *Software only (FFmpeg)*.
 - **Language**: follows the head unit language (HOME → Settings → Android → Language).
 - **Never** accept a Honda Connect update: from RC7 app installation is blocked.
-- **Not verified yet**: RC5–RC8 and other models, long trips.
+- **Frame rate**: 60 fps from the second connection once the hardware decoder has worked, 30 otherwise (*Settings → Video*).
+- **User reports with 2.2**: Jazz (RC3), HR-V (RC6, RC6.1), CR-V (RC5) and Civic IX (RC6), see the table above and the issues. **Not verified yet**: RC7 and RC8.
 - **License**: MIT; FFmpeg under LGPL 2.1+. Not affiliated with Apple, Honda or Carlinkit.
