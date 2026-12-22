@@ -22,7 +22,18 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Ouvre automatiquement l'application quand le dongle est branche -->
+        </activity>
+
+        <!-- 3.1 : dongle branche -> ouvre CarPlay, ou reste en arriere-plan si l'ecran avait ete
+             quitte (radio Honda). Tache separee : ne ramene pas l'ecran CarPlay au premier plan. -->
+        <activity
+            android:name=".UsbAttachActivity"
+            android:exported="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.fk2play.usb"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
             </intent-filter>

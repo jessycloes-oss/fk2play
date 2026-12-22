@@ -26,7 +26,7 @@ public final class ActiveSettings {
 
     /** Cles internes (journaux, etats) : pas des reglages. */
     private static boolean internal(String k) {
-        return k.startsWith("boot_log") || k.startsWith("cold_boots") || k.equals("key_log")
+        return ScreenMemory.isInternalKey(k) || k.startsWith("boot_log") || k.startsWith("cold_boots") || k.equals("key_log")
                 || k.equals("honda_sw_status") || k.equals(CarPlayService.PREF_HW_CONFIRMED)
                 || k.equals("media_delay");   // 3.0 : reglage retire (300 ms d'office)
     }

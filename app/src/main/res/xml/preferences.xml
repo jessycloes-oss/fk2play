@@ -62,6 +62,16 @@
             android:summary="@string/pref_summary_18"
             android:defaultValue="true" />
         <CheckBoxPreference
+            android:key="yield_radio"
+            android:title="@string/pref_title_83"
+            android:summary="@string/pref_summary_84"
+            android:defaultValue="true" />
+        <CheckBoxPreference
+            android:key="pause_when_hidden"
+            android:title="@string/pref_title_85"
+            android:summary="@string/pref_summary_86"
+            android:defaultValue="false" />
+        <CheckBoxPreference
             android:key="audio_usb"
             android:title="@string/pref_title_19"
             android:summary="@string/pref_summary_20"

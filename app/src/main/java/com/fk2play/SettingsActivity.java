@@ -8,6 +8,17 @@ import android.preference.PreferenceActivity;
  * Accessible par la touche MENU dans FK2Play et par sa propre icone « Reglages FK2Play ».
  */
 public class SettingsActivity extends PreferenceActivity {
+    /** Ouvrir les reglages n'est pas « quitter CarPlay » : la musique continue. */
+    static volatile boolean visible;
+
+    @Override
+    protected void onPause() {
+        visible = false;
+        super.onPause();
+        CarPlayService s = CarPlayService.get();
+        if (s != null) s.scheduleYieldCheck();
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     protected void onCreate(Bundle b) {

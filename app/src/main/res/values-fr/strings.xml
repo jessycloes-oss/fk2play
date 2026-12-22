@@ -171,4 +171,8 @@
     <string name="pref_title_81">Etat du Honda Connect</string>
     <string name="pref_summary_82">Etat interne lu chaque seconde dans le Honda (toucher pour tout voir). Chaque changement est note dans le journal de demarrage : il montre ce que fait le Honda quand on coupe le contact</string>
     <string name="pref_summary_80">Demande au decodeur materiel d\'afficher chaque image sans reserve : beaucoup moins de delai apres un toucher. Decocher si l\'image se fige</string>
+    <string name="pref_title_83">Laisser la radio Honda tranquille</string>
+    <string name="pref_summary_84">Quand tu quittes CarPlay pour la radio, FK2Play met l\'iPhone en pause, rend le son et ne revient pas tout seul</string>
+    <string name="pref_title_85">Pause de CarPlay hors de son ecran</string>
+    <string name="pref_summary_86">A essayer si la radio est encore coupee : la musique s\'arrete 3 s apres avoir quitte CarPlay et reprend au retour</string>
 </resources>

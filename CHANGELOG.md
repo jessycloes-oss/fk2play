@@ -1,5 +1,19 @@
 # Historique des versions
 
+## 3.1-test — 22 décembre 2026 (radio Honda, à valider en voiture)
+
+Issues #5 et #6 : après le passage à la radio, FK2Play revenait par-dessus et la radio se coupait.
+
+- **Son** : FK2Play ne redemande plus le son (focus audio) quand son écran est caché. Si le Honda prend le
+  son après la sortie de CarPlay, FK2Play met l'iPhone en pause et ne joue plus rien ; tout reprend au
+  retour sur CarPlay. Réglage Audio « Laisser la radio Honda tranquille » (coché).
+- **Écran** : si le dongle redémarre alors que l'écran CarPlay avait été quitté, FK2Play reste en
+  arrière-plan. Après un arrêt du moteur, une veille ou un démarrage complet : ouverture comme avant.
+- **Secours** : réglage Audio « Pause de CarPlay hors de son écran » (décoché).
+- **Journal de démarrage** : écran quitté, son pris ou rendu, son laissé au Honda, dongle rebranché.
+- *English*: FK2Play no longer grabs the sound while its screen is hidden, pauses the iPhone when the Honda
+  radio takes over, and stays in the background if the dongle restarts after you left CarPlay.
+
 ## 3.0 — 22 décembre 2026 (version stable)
 
 Réunit les versions d'essai 2.3-test à 3.0-test (détails plus bas), essayées en voiture (Civic Type R FK2, RC3).

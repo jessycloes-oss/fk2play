@@ -256,4 +256,8 @@
     <string name="pref_title_81">Honda Connect state</string>
     <string name="pref_summary_82">Internal state read from the Honda every second (tap to see it all). Every change is written in the start-up log: it shows what the Honda does when the ignition is switched off</string>
     <string name="pref_summary_80">Tells the hardware decoder to show each frame without holding a reserve: much less delay after a touch. Untick if the picture freezes</string>
+    <string name="pref_title_83">Leave the Honda radio alone</string>
+    <string name="pref_summary_84">When you leave CarPlay for the radio, FK2Play pauses the iPhone, gives the sound back and does not come back by itself</string>
+    <string name="pref_title_85">Pause CarPlay when leaving its screen</string>
+    <string name="pref_summary_86">Try this if the radio still gets cut: music stops 3 s after leaving CarPlay and resumes when you come back</string>
 </resources>

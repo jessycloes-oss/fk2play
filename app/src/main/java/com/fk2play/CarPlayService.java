@@ -113,6 +113,11 @@ public class CarPlayService extends Service implements DongleListener,
     private static final long ALIVE_MS = 5000;
     private long aliveUptime, aliveElapsed;
     private volatile long phoneConnectedAt;
+    /** 3.1 : son cede a la radio Honda (jusqu'au retour sur l'ecran CarPlay). */
+    private volatile boolean yielded;
+    /** L'iPhone a ete mis en pause par FK2Play : on le relance au retour. */
+    private volatile boolean pausedByUs;
+    private static final long YIELD_CHECK_MS = 1500, HIDDEN_PAUSE_MS = 3000;
     /** 3.0-test (6e livraison) : etat interne du Honda, chaque changement est note au journal. */
     private HondaWatch hondaWatch;
 
@@ -125,6 +130,12 @@ public class CarPlayService extends Service implements DongleListener,
         audio = new AudioOutput();
         config = loadConfig(this);
         video.setAdaptive(config.adaptiveVideo);
+        if (ScreenMemory.wasYielded(this)) {
+            // FK2Play relance pendant que la radio joue : le son reste a la radio.
+            yielded = true;
+            pausedByUs = true;
+            audio.setMuted(true);
+        }
         BootLog.previousAlive(this);
         BootLog.add(this, "Service CarPlay demarre", "CarPlay service started");
         handler.post(alive);
@@ -166,6 +177,8 @@ public class CarPlayService extends Service implements DongleListener,
         handler.removeCallbacks(audioToUsb);
         handler.removeCallbacks(alive);
         handler.removeCallbacks(rest);
+        handler.removeCallbacks(yieldCheck);
+        handler.removeCallbacks(resumePhone);
         if (hondaWatch != null) hondaWatch.stop();
         MediaKeys.release(this);
         steering.unbind();
@@ -206,6 +219,9 @@ public class CarPlayService extends Service implements DongleListener,
             BootLog.add(this, "Ecran CarPlay affiche", "CarPlay screen shown");
         }
         ui = u;
+        ScreenMemory.shown(this);
+        handler.removeCallbacks(yieldCheck);
+        takeBackSound();
         VideoQuality.sessionStart();
         applyConfig(loadConfig(this));
         MediaKeys.claim(this);
@@ -220,8 +236,74 @@ public class CarPlayService extends Service implements DongleListener,
             endVideoSession();
             steering.setActive(false);
             lastUiShown = android.os.SystemClock.uptimeMillis();
+            // Ecran eteint, mise au repos ou dongle deja absent : l'utilisateur n'a pas « quitte » CarPlay,
+            // l'ouverture automatique au retour du dongle doit rester comme avant.
+            boolean screenOn = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isScreenOn();
+            if (resting || session == null || !screenOn) return;
+            ScreenMemory.left(this);
+            BootLog.add(this, "Ecran CarPlay quitte" + (MediaKeys.isFocusLost() ? " (son pris par une autre source)" : ""),
+                    "CarPlay screen left" + (MediaKeys.isFocusLost() ? " (sound taken by another source)" : ""));
+            scheduleYieldCheck();
         }
     }
+
+    // ---------------------------------------------------------------- 3.1 : radio Honda
+
+    /**
+     * Le Honda (ou une autre appli) a pris ou rendu le focus audio. La radio choisie, FK2Play ne
+     * doit plus reprendre le son en arriere-plan : cela coupait la radio (issues #5 et #6).
+     */
+    void onAudioFocus(int change) {
+        String fr = change == android.media.AudioManager.AUDIOFOCUS_LOSS ? "pris par une autre source"
+                : change == android.media.AudioManager.AUDIOFOCUS_GAIN ? "rendu a CarPlay" : "interruption courte (" + change + ")";
+        String en = change == android.media.AudioManager.AUDIOFOCUS_LOSS ? "taken by another source"
+                : change == android.media.AudioManager.AUDIOFOCUS_GAIN ? "given back to CarPlay" : "short interruption (" + change + ")";
+        BootLog.add(this, "Son : " + fr + (ui != null ? ", ecran CarPlay affiche" : ", ecran CarPlay cache"),
+                "Sound: " + en + (ui != null ? ", CarPlay screen shown" : ", CarPlay screen hidden"));
+        if (change == android.media.AudioManager.AUDIOFOCUS_LOSS) scheduleYieldCheck();
+    }
+
+    /** Verifie un peu plus tard s'il faut ceder le son (le Honda change parfois d'ecran apres le son). */
+    void scheduleYieldCheck() {
+        handler.removeCallbacks(yieldCheck);
+        if (ui != null || yielded) return;
+        SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(this);
+        if (MediaKeys.isFocusLost() && p.getBoolean("yield_radio", true)) handler.postDelayed(yieldCheck, YIELD_CHECK_MS);
+        else if (p.getBoolean("pause_when_hidden", false)) handler.postDelayed(yieldCheck, HIDDEN_PAUSE_MS);
+    }
+
+    private final Runnable yieldCheck = new Runnable() {
+        public void run() {
+            // Appel en cours, retour a CarPlay ou reglages ouverts : ce n'est pas la radio.
+            if (ui != null || yielded || inCall || session == null || SettingsActivity.visible) return;
+            yielded = true;
+            pausedByUs = audio.musicPlaying();
+            ScreenMemory.yielded(CarPlayService.this);
+            audio.setMuted(true);
+            MediaKeys.release(CarPlayService.this);
+            DongleSession s = session;
+            if (pausedByUs && s != null) s.sendCommand(Msg.CMD_PAUSE);
+            BootLog.add(CarPlayService.this, "Son laisse au Honda" + (pausedByUs ? ", iPhone en pause" : ""),
+                    "Sound left to the Honda" + (pausedByUs ? ", iPhone paused" : ""));
+        }
+    };
+
+    /** Retour sur l'ecran CarPlay : FK2Play reprend le son et relance la musique qu'il avait mise en pause. */
+    private void takeBackSound() {
+        if (!yielded) return;
+        yielded = false;
+        audio.setMuted(false);
+        BootLog.add(this, "Son repris par CarPlay", "Sound back to CarPlay");
+        if (pausedByUs) handler.postDelayed(resumePhone, 800);
+        pausedByUs = false;
+    }
+
+    private final Runnable resumePhone = new Runnable() {
+        public void run() {
+            DongleSession s = session;
+            if (s != null && phoneConnected && !inCall && ui != null) s.sendCommand(Msg.CMD_PLAY);
+        }
+    };
 
     public void setSurface(Surface s) { video.setSurface(s); }
 
@@ -360,7 +442,11 @@ public class CarPlayService extends Service implements DongleListener,
      * a jour pendant l'appel : elle s'affiche instantanement.
      */
     private final Runnable claimMediaKeys = new Runnable() {
-        public void run() { MediaKeys.claim(CarPlayService.this); }
+        public void run() {
+            // 3.1 : jamais en arriere-plan, sinon le Honda coupe la radio et revient sur FK2Play.
+            if (ui != null || !PreferenceManager.getDefaultSharedPreferences(CarPlayService.this)
+                    .getBoolean("yield_radio", true)) MediaKeys.claim(CarPlayService.this);
+        }
     };
 
     private final Runnable bringBack = new Runnable() {
@@ -573,6 +659,7 @@ public class CarPlayService extends Service implements DongleListener,
                 if (UsbTransport.isDongle(d)) {
                     disconnect();
                     if (ui == null) {
+                        ScreenMemory.dongleGone(CarPlayService.this);
                         // Dongle retire pendant que FK2Play est en arriere-plan : on s'arrete.
                         // Le rebranchement relancera FK2Play automatiquement.
                         goToRest(Tr.s("dongle debranche, ecran CarPlay cache", "dongle unplugged, CarPlay screen hidden"));
@@ -697,6 +784,12 @@ public class CarPlayService extends Service implements DongleListener,
                 // La radio Honda a pu reprendre la main : FK2Play redevient le lecteur actif
                 // pour recevoir piste suivante / precedente du volant.
                 handler.post(claimMediaKeys);
+                if (yielded) {
+                    // L'iPhone relance sa musique tout seul (reconnexion) pendant la radio.
+                    DongleSession ys = session;
+                    if (ys != null) ys.sendCommand(Msg.CMD_PAUSE);
+                    pausedByUs = true;
+                }
                 break;
             case Msg.AUDIO_SIRI_START:
                 if (c.useCarMic && m != null) m.start();

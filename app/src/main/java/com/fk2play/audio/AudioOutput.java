@@ -40,6 +40,18 @@ public class AudioOutput {
     public static volatile float duckVolume = 0.35f;
     public static volatile int prebufferMs = 150;
 
+    /** 3.1 : son cede a la radio Honda : la musique et les alertes recues ne sont plus jouees. */
+    private volatile boolean muted;
+    private volatile long lastMusic;
+
+    public void setMuted(boolean m) {
+        muted = m;
+        if (m) stopAll();
+    }
+
+    /** De la musique CarPlay jouait-elle a l'instant ? */
+    public boolean musicPlaying() { return SystemClock.uptimeMillis() - lastMusic < 2500; }
+
     private static volatile long dropped;
     private static volatile String lastStreams = "";
 
@@ -77,6 +89,10 @@ public class AudioOutput {
     /** Thread USB : ne bloque jamais. */
     public void write(int audioType, int decodeType, byte[] data, int off, int len) {
         if (format(decodeType) == null || released) return;
+        if (isMusic(decodeType)) {
+            if (muted) return;
+            if (audioType == MAIN_AUDIO_TYPE) lastMusic = SystemClock.uptimeMillis();
+        }
         long t0 = System.nanoTime();
         int key = (audioType << 8) | decodeType;
         Stream s;

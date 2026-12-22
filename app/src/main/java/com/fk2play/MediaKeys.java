@@ -158,13 +158,19 @@ public final class MediaKeys {
 
     private static RemoteControlClient rcc;
     private static boolean focused;
+    /** 3.1 : le focus audio a ete pris durablement par une autre source (radio Honda...). */
+    private static volatile boolean focusLost;
+
+    static boolean isFocusLost() { return focusLost; }
 
     private static final AudioManager.OnAudioFocusChangeListener focusListener =
             new AudioManager.OnAudioFocusChangeListener() {
                 public void onAudioFocusChange(int change) {
                     android.util.Log.i("FK2Play", "Focus audio : " + change);
-                    if (change == AudioManager.AUDIOFOCUS_LOSS) focused = false;
-                    else if (change == AudioManager.AUDIOFOCUS_GAIN) focused = true;
+                    if (change == AudioManager.AUDIOFOCUS_LOSS) { focused = false; focusLost = true; }
+                    else if (change == AudioManager.AUDIOFOCUS_GAIN) { focused = true; focusLost = false; }
+                    CarPlayService s = CarPlayService.get();
+                    if (s != null) s.onAudioFocus(change);
                 }
             };
 
@@ -183,6 +189,7 @@ public final class MediaKeys {
             if (!focused) {
                 focused = am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC,
                         AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+                if (focused) focusLost = false;
             }
             // Re-enregistrer place FK2Play en tete de la pile des recepteurs.
             am.registerMediaButtonEventReceiver(rx);

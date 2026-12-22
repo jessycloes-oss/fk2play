@@ -11,3 +11,6 @@ java -cp "$OUT" com.fk2play.video.SpsFixerTest
 # 3.0-test (6e livraison) : suivi de l'etat du Honda
 javac --release 8 -d "$OUT" "$ROOT"/app/src/main/java/com/fk2play/Tr.java "$ROOT"/app/src/main/java/com/fk2play/HondaDiff.java "$ROOT"/test/com/fk2play/HondaDiffTest.java 2>&1 | grep -v "warning" || true
 java -cp "$OUT" com.fk2play.HondaDiffTest
+# 3.1 : ouvrir ou non l'ecran CarPlay au retour du dongle
+javac --release 8 -d "$OUT" "$ROOT"/app/src/main/java/com/fk2play/ReturnPolicy.java "$ROOT"/test/com/fk2play/ReturnPolicyTest.java 2>&1 | grep -v "warning" || true
+java -cp "$OUT" com.fk2play.ReturnPolicyTest
