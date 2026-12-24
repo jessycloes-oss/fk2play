@@ -71,6 +71,8 @@ public class CarPlayService extends Service implements DongleListener,
     private volatile MicInput mic;
     private volatile DongleConfig config;
     private volatile Ui ui;
+    /** Message a garder a l'ecran apres un refus de l'ecran par le dongle (phase 13), sinon null. */
+    private volatile String screenRejected;
     private volatile boolean videoActive;
     private volatile boolean inCall;
     private volatile boolean callOnCarBluetooth;
@@ -270,6 +272,7 @@ public class CarPlayService extends Service implements DongleListener,
         }
         UsbDevice dongle = findDongle();
         if (dongle == null) {
+            screenRejected = null;
             if (dongleSeen) {
                 long now = android.os.SystemClock.uptimeMillis();
                 if (dongleLostSince == 0) {
@@ -472,7 +475,8 @@ public class CarPlayService extends Service implements DongleListener,
             DongleSession s = session;
             if (ms <= 0 || s == null || phoneConnected) return;
             watchdogStep++;
-            if (watchdogStep % 2 == 1 || watchdogRestarts >= MAX_WATCHDOG_RESTARTS) {
+            // Apres un refus (phase 13), il faut rebrancher le dongle : relancer la session effacerait la consigne.
+            if (watchdogStep % 2 == 1 || watchdogRestarts >= MAX_WATCHDOG_RESTARTS || screenRejected != null) {
                 BootLog.add(CarPlayService.this, "Surveillance : pas d'iPhone, nouvelle demande de connexion",
                         "Watchdog: no iPhone, asking it to connect again");
                 s.sendCommand(Msg.CMD_WIFI_CONNECT);
@@ -571,6 +575,7 @@ public class CarPlayService extends Service implements DongleListener,
             } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction())) {
                 UsbDevice d = (UsbDevice) i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
                 if (UsbTransport.isDongle(d)) {
+                    screenRejected = null;
                     disconnect();
                     if (ui == null) {
                         // Dongle retire pendant que FK2Play est en arriere-plan : on s'arrete.
@@ -592,6 +597,7 @@ public class CarPlayService extends Service implements DongleListener,
         String s = phoneType == 3 ? Tr.s("CarPlay connecte", "CarPlay connected") + (wireless ? Tr.s(" (sans fil)", " (wireless)") : "")
                 : Tr.s("Telephone connecte", "Phone connected");
         baseStatus = null;
+        screenRejected = null;
         status(s, false, true);
         phoneConnected = true;
         phoneConnectedAt = android.os.SystemClock.uptimeMillis();
@@ -616,10 +622,28 @@ public class CarPlayService extends Service implements DongleListener,
         phoneConnected = false;
         endVideoSession();
         BootLog.add(this, "iPhone deconnecte", "iPhone disconnected");
-        status(Tr.s("iPhone deconnecte - en attente...", "iPhone disconnected - waiting..."), true, false);
+        // Apres un refus (phase 13), l'explication reste a l'ecran au lieu de « iPhone deconnecte ».
+        String rejected = screenRejected;
+        status(rejected != null ? rejected
+                : Tr.s("iPhone deconnecte - en attente...", "iPhone disconnected - waiting..."), true, false);
         handler.post(new Runnable() {
             public void run() { armWatchdog(); }
         });
+    }
+
+    @Override
+    public void onScreenRejected(int width, int height, boolean areaRewritten) {
+        String size = width + "x" + height;
+        videoActive = false;
+        BootLog.add(this, "Phase 13 : connexion refusee par le dongle (ecran " + size + ")"
+                        + (areaRewritten ? ", remise a zero de sa zone d'ecran demandee" : ""),
+                "Phase 13: connection refused by the dongle (screen " + size + ")"
+                        + (areaRewritten ? ", asked it to reset its screen area" : ""));
+        screenRejected = Tr.s("Connexion refusee par le dongle.\nCause probable : une ancienne zone d'ecran enregistree.\n"
+                        + "FK2Play a demande sa remise a zero : debranchez le dongle,\nattendez 10 s, puis rebranchez-le.",
+                "Connection refused by the dongle.\nLikely cause: an old screen area saved in it.\n"
+                        + "FK2Play asked it to reset this area: unplug the dongle,\nwait 10 s, then plug it back in.");
+        status(screenRejected, true, false);
     }
 
     @Override
@@ -627,6 +651,7 @@ public class CarPlayService extends Service implements DongleListener,
         if (!videoActive) {
             videoActive = true;
             baseStatus = null;
+            screenRejected = null;
             Ui u = ui;
             if (u != null) u.onVideoStarted();
         }
@@ -713,7 +738,8 @@ public class CarPlayService extends Service implements DongleListener,
     public void onStatus(String message) {
         android.util.Log.i("FK2Play", message);
         if (message.startsWith(DongleSession.READY_PREFIX_FR) || message.startsWith(DongleSession.READY_PREFIX_EN)) {
-            status(message, true, false);
+            String rejected = screenRejected;
+            status(rejected != null ? rejected : message, true, false);
             handler.post(claimMediaKeys);
             BootLog.add(this, "Dongle pret", "Dongle ready");
             // Une fois par lancement, puis seulement si les reglages ont change (journal limite a 30 lignes).
