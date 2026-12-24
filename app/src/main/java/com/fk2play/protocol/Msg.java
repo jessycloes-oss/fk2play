@@ -16,6 +16,8 @@ public final class Msg {
     public static final int OPEN = 0x01;
     public static final int PLUGGED = 0x02;
     public static final int PHASE = 0x03;
+    /** Valeur de PHASE : negociation CarPlay refusee (le dongle deconnecte l'iPhone juste apres). */
+    public static final int PHASE_REJECTED = 13;
     public static final int UNPLUGGED = 0x04;
     public static final int TOUCH = 0x05;
     public static final int VIDEO_DATA = 0x06;
