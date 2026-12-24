@@ -628,7 +628,11 @@ public class CarPlayService extends Service implements DongleListener,
             videoActive = true;
             baseStatus = null;
             Ui u = ui;
-            if (u != null) u.onVideoStarted();
+            if (u != null) {
+                // La perte de l'iPhone a clos la seance de mesure, et attachUi() ne repasse pas ici.
+                VideoQuality.resume();
+                u.onVideoStarted();
+            }
         }
         // Sans ecran (FK2Play en arriere-plan), les images sont simplement ignorees.
         video.submit(w, h, data, off, len);
