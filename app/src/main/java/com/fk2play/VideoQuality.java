@@ -54,6 +54,12 @@ public final class VideoQuality {
         worstRatio = 101f;
     }
 
+    /**
+     * Images de retour alors que l'ecran CarPlay est reste affiche (iPhone reconnecte) : nouvelle
+     * seance, sauf si des images ont deja ete mesurees. L'attente avant la premiere ne compte pas.
+     */
+    public static synchronized void resume() { if (!running || recv == 0) sessionStart(); }
+
     /** Image recue du dongle alors que l'ecran CarPlay est affiche. */
     public static synchronized void received() {
         if (!running) return;
