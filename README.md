@@ -225,7 +225,7 @@ Official signing certificate SHA-256: `8D:F7:C2:BD:D0:F1:B9:3E:DF:61:1F:5D:22:06
 
 1. **Honda Permissions** (S_Mike, XDA, not included): easy on RC3 to RC6.1 (rename it `HondaAppCenter_A1.apk`, install it from a USB stick, then set *Allowed Installations → Sig digest sha256* to `PREINSTALL`). RC7/RC8 need a rollback to RC6 or iRoot (see the XDA thread).
 2. **Install FK2Play**: copy `HondaAppCenter_A1.apk` from the release (alone) to the stick and install it the same way.
-3. **Honda Permissions → Process Controls → +**: `com.fk2play`, Auth Type `THIRD_PARTY`, App Type `NAVI`, SoundOut / LastMode **ON**, SoundInterrupt / SoundInterruptMute / ProcessKillTarget **OFF** (otherwise the steering-wheel volume stops working).
+3. **Honda Permissions → Process Controls → +**: `com.fk2play`, Auth Type `THIRD_PARTY`, App Type `NAVI`, SoundOut / LastMode **ON**, SoundInterrupt / SoundInterruptMute / ProcessKillTarget **OFF** (otherwise the steering-wheel volume stops working). Then check that `com.fk2play` is really in the list: new entries appear **at the end**. Without this entry, CarPlay can seem to work, but on one CR-V (RC5) the music stopped in reverse gear and FK2Play only came back about 20 s later.
 4. **First test**: launch FK2Play without the dongle and read the bracketed line (`Android USB host: yes/NO`), then plug the dongle in directly (no hub). `Dongle initialized, waiting for the iPhone...` means the head unit talks to the dongle.
 5. **iPhone**: Settings → Bluetooth → the dongle (`AutoKit-xxxx`) → accept *Use CarPlay*.
 
