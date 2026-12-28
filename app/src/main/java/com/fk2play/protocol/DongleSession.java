@@ -28,6 +28,8 @@ public class DongleSession {
     /** Messages de l'interface (tactile, commandes) envoyes par un thread dedie. */
     private final ArrayDeque<Msg> outbox = new ArrayDeque<Msg>();
     private static final int OUTBOX_MAX = 64;
+    /** Zone d'ecran du dongle deja reecrite pendant cette session (une seule fois suffit). */
+    private boolean areaReset;
 
     public DongleSession(Transport transport, DongleConfig config, DongleListener listener) {
         this.transport = transport;
@@ -256,6 +258,18 @@ public class DongleSession {
             case Msg.PHASE: {
                 int phase = len >= 4 ? b.getInt() : -1;
                 listener.onStatus(com.fk2play.Tr.s("Phase dongle : ", "Dongle phase: ") + phase);
+                if (phase == Msg.PHASE_REJECTED) {
+                    // Vu avec un dongle deja utilise ailleurs : phase 7 puis 13 a chaque connexion, a cause
+                    // d'une ancienne zone d'ecran gardee dans le dongle. On ne la reecrit qu'apres un
+                    // refus, jamais quand tout va bien.
+                    boolean rewrite = !areaReset;
+                    if (rewrite) {
+                        areaReset = true;
+                        sendQuietly(Messages.viewArea(config));
+                        sendQuietly(Messages.safeArea(config));
+                    }
+                    listener.onScreenRejected(config.width, config.height, rewrite);
+                }
                 break;
             }
             case Msg.SOFTWARE_VERSION:
