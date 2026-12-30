@@ -98,6 +98,8 @@ public class VideoPipeline {
     public static volatile Boolean hardwareWorks;
     /** 3.0 : reglage « Affichage immediat (Tegra) » (reecriture du SPS, voir SpsFixer). */
     public static volatile boolean immediateDisplay = true;
+    public static final String DELAY_FAILED_FR = "Reduction du retard : image bloquee, retour au reglage 3.0";
+    public static final String DELAY_FAILED_EN = "Delay reduction: picture stuck, back to the 3.0 setting";
     /** Decodeur en service, pour l'ecran Diagnostic. */
     private static volatile VideoDecoder current;
     /** Retour a l'ecran pendant que FFmpeg decodait : passer au materiel a la prochaine image cle. */
@@ -465,14 +467,17 @@ public class VideoPipeline {
             long dt = System.nanoTime() - t0;
             if (r < 0) {
                 if (decoder instanceof OmxDecoder) {
+                    // 3.1 : l'essai « reduire le retard » a bloque l'image : materiel recree sans l'essai.
+                    boolean delayTrial = ((OmxDecoder) decoder).restartWithoutMode;
                     // Decodeur materiel en panne : repli sur FFmpeg a la prochaine image cle.
                     synchronized (renderLock) {
                         rememberLast(decoder); decoder.release();
                         decoder = null;
                         current = null;
                     }
-                    hardwareWorks = Boolean.FALSE;
-                    status.onDecoderStatus(com.fk2play.Tr.s("Decodeur materiel indisponible : retour au logiciel", "Hardware decoder unavailable: back to software"));
+                    if (delayTrial) status.onDecoderStatus(com.fk2play.Tr.s(DELAY_FAILED_FR, DELAY_FAILED_EN));
+                    else hardwareWorks = Boolean.FALSE;
+                    if (!delayTrial) status.onDecoderStatus(com.fk2play.Tr.s("Decodeur materiel indisponible : retour au logiciel", "Hardware decoder unavailable: back to software"));
                 }
                 waitingKeyframe = true;
                 askKeyframe();

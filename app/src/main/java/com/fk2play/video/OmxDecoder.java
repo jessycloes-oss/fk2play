@@ -53,6 +53,22 @@ public class OmxDecoder implements VideoDecoder {
     private static final int MAX_FRAMES_WITHOUT_OUTPUT = 90;
     private static final long MAX_MS_WITHOUT_OUTPUT = 4000;
 
+    /**
+     * 3.1 : reglage « Reduire le retard de l'image (essai) » : 0 = comme en 3.0, 1 = une image a la
+     * fois dans le decodeur, 2 = pareil, et la derniere image est poussee quand l'ecran s'arrete.
+     */
+    public static volatile int delayMode;
+    /** L'essai a bloque l'image : retour au mode 0 jusqu'au redemarrage de FK2Play. */
+    private static volatile boolean delayModeFailed;
+    private static final int MODE_MAX_FRAMES = 45;
+    private static final long MODE_MAX_MS = 2500;
+    private int mode;
+    /** Le decodeur est a recreer en mode 0 (ce n'est pas une panne du materiel). */
+    boolean restartWithoutMode;
+
+    public static int activeDelayMode() { return delayModeFailed ? 0 : delayMode; }
+    public static boolean delayModeFailed() { return delayModeFailed; }
+
     private long handle;
     private int fedSinceOutput;
     private long firstFedWithoutOutput;
@@ -63,8 +79,9 @@ public class OmxDecoder implements VideoDecoder {
     @Override
     public boolean init(Surface surface, int width, int height) {
         if (!isAvailable() || surface == null) return false;
+        mode = delayModeFailed ? 0 : delayMode;
         try {
-            handle = nativeCreate(surface, width, height, 30, !allowSoftwareOmxForTests);
+            handle = nativeCreate(surface, width, height, 30, !allowSoftwareOmxForTests, mode);
         } catch (Throwable t) {
             markBroken(com.fk2play.Tr.s("erreur a l'initialisation : ", "initialisation error: ") + t);
             handle = 0;
@@ -98,6 +115,11 @@ public class OmxDecoder implements VideoDecoder {
         // Garde-fou : des images entrent mais rien ne sort -> repli sur FFmpeg.
         long now = SystemClock.uptimeMillis();
         if (fedSinceOutput++ == 0) firstFedWithoutOutput = now;
+        if (mode != 0 && fedSinceOutput > MODE_MAX_FRAMES && now - firstFedWithoutOutput > MODE_MAX_MS) {
+            delayModeFailed = true;
+            restartWithoutMode = true;
+            return -1;
+        }
         if (!everRendered && fedSinceOutput > MAX_FRAMES_WITHOUT_OUTPUT
                 && now - firstFedWithoutOutput > MAX_MS_WITHOUT_OUTPUT) {
             markBroken(com.fk2play.Tr.s("aucune image affichee par le decodeur materiel", "no frame shown by the hardware decoder"));
@@ -147,7 +169,7 @@ public class OmxDecoder implements VideoDecoder {
         return com.fk2play.Tr.s("Materiel (Tegra)", "Hardware (Tegra)");
     }
 
-    private static native long nativeCreate(Surface surface, int width, int height, int fps, boolean hwOnly);
+    private static native long nativeCreate(Surface surface, int width, int height, int fps, boolean hwOnly, int delayMode);
 
     private static native long[] nativeStats(long handle);
 

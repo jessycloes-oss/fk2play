@@ -293,6 +293,13 @@ public final class HondaSteering {
 
     private synchronized void activate() {
         if (service == null) return;
+        // 3.1 (issue #4) : lu ici, car l'inscription peut venir d'ailleurs que setActive() (retour du
+        // focus, service connecte apres coup, fin de la fenetre volume). Depuis la 2.3, FK2Play
+        // reprenait ainsi les touches meme reglage decoche, et le Honda perdait le choix de la source.
+        if (!PreferenceManager.getDefaultSharedPreferences(ctx).getBoolean("media_keys", true)) {
+            deactivate();
+            return;
+        }
         int a = readAddress();
         String mode = PreferenceManager.getDefaultSharedPreferences(ctx).getString("sw_reg_mode", "C");
         if (registered && (a != address || !mode.equals(activeMode))) deactivate();

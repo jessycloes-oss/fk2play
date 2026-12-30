@@ -104,6 +104,22 @@ public class SettingsActivity extends PreferenceActivity {
                 }
             });
         }
+        android.preference.Preference cr = findPreference(CrashLog.PREF_LAST);
+        final String crash = sp.getString(CrashLog.PREF_LAST, "");
+        if (cr != null && !crash.isEmpty()) {
+            String[] cl = crash.split("\n");
+            cr.setSummary(cl[0] + (cl.length > 1 ? "\n" + cl[1] : ""));
+            cr.setOnPreferenceClickListener(new android.preference.Preference.OnPreferenceClickListener() {
+                public boolean onPreferenceClick(android.preference.Preference pref) {
+                    new android.app.AlertDialog.Builder(SettingsActivity.this)
+                            .setTitle(pref.getTitle())
+                            .setMessage(crash)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show();
+                    return true;
+                }
+            });
+        }
         android.preference.Preference cb = findPreference(BootLog.PREF_COLD);
         String cold = sp.getString(BootLog.PREF_COLD, "");
         if (cb != null) cb.setSummary((cold.isEmpty() ? Tr.s("Aucun depuis l'installation", "None since installation") : cold)

@@ -7,6 +7,7 @@
 #include <media/stagefright/openmax/OMX_IVCommon.h>
 #include <media/stagefright/openmax/OMX_Video.h>
 #include <cinttypes>
+#include <cstring>
 #include <sstream>
 
 using namespace android;
@@ -19,6 +20,11 @@ constexpr std::size_t kMaxQueuedBuffers = 16;
 constexpr int64_t kMaxQueuedDurationUs = 250000;
 constexpr std::size_t kMaxSyncWaitBuffers = 16;
 constexpr auto kMaxSyncWait = std::chrono::milliseconds(250);
+// 3.1 : sans nouvelle image depuis ce delai, on pousse celle qui attend dans le decodeur.
+constexpr auto kPushDelay = std::chrono::milliseconds(25);
+constexpr int kMaxPushes = 3;
+// Delimiteur d'unite d'acces (NAL 9) : valide en H.264, ne contient aucune image.
+const uint8_t kAccessUnitDelimiter[] = {0, 0, 0, 1, 0x09, 0xF0};
 
 } // namespace
 
@@ -138,6 +144,23 @@ MediaBuffer* OMXSource::nextBuffer(){
     std::unique_lock<std::mutex> l(mutex_);
 
     while (!quitFlag_) {
+        if (pbuffers_.empty() && pushLast_ && pushesLeft_ > 0) {
+            // Ce thread est aussi celui qui livre les images decodees : tant qu'il attend ici, la
+            // derniere image reste bloquee (ecran fige jusqu'au prochain mouvement). On lui donne
+            // une unite vide pour qu'il reparte livrer l'image.
+            if (cond_.wait_for(l, kPushDelay) == std::cv_status::timeout
+                    && pbuffers_.empty() && !quitFlag_) {
+                pushesLeft_--;
+                MediaBuffer *aud = new MediaBuffer(sizeof(kAccessUnitDelimiter));
+                memcpy(aud->data(), kAccessUnitDelimiter, sizeof(kAccessUnitDelimiter));
+                aud->set_range(0, sizeof(kAccessUnitDelimiter));
+                aud->meta_data()->clear();
+                aud->meta_data()->setInt64(kKeyTime, lastTimestampUs_);
+                aud->meta_data()->setInt32(kKeyIsSyncFrame, 0);
+                return aud;
+            }
+            continue;
+        }
         if (pbuffers_.empty()){
             cond_.wait_until(l, std::chrono::steady_clock::now() + std::chrono::milliseconds(1000));
             continue;
@@ -147,6 +170,8 @@ MediaBuffer* OMXSource::nextBuffer(){
         MediaBuffer *buffer = pbuffers_.front();
         pbuffers_.pop();
         Log_v("found buffer %d", pbuffers_.size());
+        pushesLeft_ = kMaxPushes;
+        buffer->meta_data()->findInt64(kKeyTime, &lastTimestampUs_);
         return buffer;
     }
 

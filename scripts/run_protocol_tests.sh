@@ -17,3 +17,6 @@ java -cp "$OUT" com.fk2play.ReturnPolicyTest
 # Mesure de fluidite apres une reconnexion de l'iPhone (horloge Android simulee : test/stubs)
 javac --release 8 -d "$OUT" "$ROOT"/test/stubs/android/{os/SystemClock,util/Log}.java "$ROOT"/app/src/main/java/com/fk2play/{Tr,Stats,VideoQuality}.java "$ROOT"/app/src/main/java/com/fk2play/protocol/Msg.java "$ROOT"/test/com/fk2play/VideoQualityTest.java 2>&1 | grep -v "warning" || true
 java -cp "$OUT" com.fk2play.VideoQualityTest
+# 3.1 : compte des coupures de la musique
+javac --release 8 -d "$OUT" "$ROOT"/app/src/main/java/com/fk2play/Tr.java "$ROOT"/app/src/main/java/com/fk2play/audio/AudioGaps.java "$ROOT"/test/com/fk2play/audio/AudioGapsTest.java 2>&1 | grep -v "warning" || true
+java -cp "$OUT" com.fk2play.audio.AudioGapsTest

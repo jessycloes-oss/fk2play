@@ -139,6 +139,7 @@ public class CarPlayService extends Service implements DongleListener,
             audio.setMuted(true);
         }
         BootLog.previousAlive(this);
+        CrashLog.serviceStarted(this);
         BootLog.add(this, "Service CarPlay demarre", "CarPlay service started");
         handler.post(alive);
         steering = new HondaSteering(this);
@@ -174,6 +175,7 @@ public class CarPlayService extends Service implements DongleListener,
     @Override
     public void onDestroy() {
         instance = null;
+        CrashLog.serviceStopped(this);
         handler.removeCallbacks(bootLaunch);
         handler.removeCallbacks(watchdog);
         handler.removeCallbacks(audioToUsb);
@@ -312,7 +314,14 @@ public class CarPlayService extends Service implements DongleListener,
     /** 3.0 : bilan de fluidite de la seance d'ecran CarPlay -> journal de demarrage. */
     private void endVideoSession() {
         String q = VideoQuality.sessionEnd();
-        if (q != null) BootLog.add(this, q, q);
+        if (q != null) {
+            q += Tr.s(" ; reduction du retard : ", "; delay reduction: ") + com.fk2play.video.OmxDecoder.activeDelayMode()
+                    + (com.fk2play.video.OmxDecoder.delayModeFailed() ? Tr.s(" (essai abandonne)", " (trial given up)") : "");
+            BootLog.add(this, q, q);
+        }
+        // 3.1 : coupures de la musique depuis le dernier bilan.
+        String gaps = AudioOutput.takeGapSummary();
+        if (gaps != null) BootLog.add(this, gaps, gaps);
     }
 
     public DongleSession session() { return session; }
@@ -921,6 +930,7 @@ public class CarPlayService extends Service implements DongleListener,
     @Override
     public void onDecoderStatus(String s) {
         android.util.Log.i("FK2Play", s);
+        if (s.equals(VideoPipeline.DELAY_FAILED_FR) || s.equals(VideoPipeline.DELAY_FAILED_EN)) BootLog.add(this, s, s);
         Boolean hw = VideoPipeline.hardwareWorks;
         if (hw != null) {
             SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(this);
@@ -980,6 +990,11 @@ public class CarPlayService extends Service implements DongleListener,
         // 3.0 : la reserve du dongle (mediaDelay) reste a 300 ms : 150 ms faisait decrocher le
         // dongle en voiture, et le delai au toucher venait du decodeur, pas du dongle.
         c.mediaDelayMs = 300;
+        try {
+            com.fk2play.video.OmxDecoder.delayMode = Integer.parseInt(p.getString("tegra_delay", "0"));
+        } catch (NumberFormatException e) {
+            com.fk2play.video.OmxDecoder.delayMode = 0;
+        }
         VideoPipeline.immediateDisplay = p.getBoolean("immediate_display", true);
         com.fk2play.audio.AudioOutput.duckDuringAlerts = p.getBoolean("alert_duck", true);
         try {

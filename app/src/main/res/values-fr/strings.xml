@@ -163,6 +163,7 @@
         <item>Aucune (comme en 2.2)</item>
         <item>150 ms (par defaut)</item>
         <item>300 ms</item>
+        <item>600 ms (son un peu plus tard)</item>
     </string-array>
     <string name="pref_title_74">Reglages actifs</string>
     <string name="pref_summary_75">Toucher pour voir tous les reglages en cours (photo a envoyer pour de l\'aide). Aussi notes dans le journal a chaque connexion</string>
@@ -175,4 +176,13 @@
     <string name="pref_summary_84">Quand tu quittes CarPlay pour la radio, FK2Play met l\'iPhone en pause, rend le son et ne revient pas tout seul</string>
     <string name="pref_title_85">Pause de CarPlay hors de son ecran</string>
     <string name="pref_summary_86">A essayer si la radio est encore coupee : la musique s\'arrete 3 s apres avoir quitte CarPlay et reprend au retour</string>
+    <string name="pref_title_101">Reduire le retard de l\'image (essai)</string>
+    <string name="pref_summary_102">Decodeur materiel seulement. Pris en compte au prochain affichage de CarPlay. Si l\'image se bloque, FK2Play revient seul au reglage de la 3.0</string>
+    <string name="pref_title_103">Dernier plantage</string>
+    <string name="pref_summary_104">Aucun enregistre</string>
+    <string-array name="tegra_delay_labels">
+        <item>0 - Non, comme en 3.0 (par defaut)</item>
+        <item>1 - Une image a la fois</item>
+        <item>2 - Une a la fois + pousser la derniere image</item>
+    </string-array>
 </resources>

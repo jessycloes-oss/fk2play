@@ -32,6 +32,11 @@ status_t OMXDecoder::init() {
     native_window_api_disconnect(nativeWindow_.get(), NATIVE_WINDOW_API_CPU);
 
     uint32_t flags = hardwareOnly_ ? OMXCodec::kHardwareCodecsOnly : 0;
+    // 3.1 (piste de jvifdz, issue #13) : dans Android 4.0.4, chaque tampon d'entree rendu par le
+    // decodeur fait attendre l'image SUIVANTE de l'iPhone, sur le thread qui livre aussi les images
+    // decodees. Avec N tampons d'entree, une image n'est livree qu'apres l'arrivee des N suivantes.
+    // Avec un seul tampon en circulation, il ne reste qu'une image d'attente.
+    if (oneInput_) flags |= OMXCodec::kOnlySubmitOneInputBufferAtOneTime;
     decoder_ = OMXCodec::Create(client_.interface(), source_->getFormat(), false,
                                 source_, NULL, flags, nativeWindow_);
     if (decoder_ == NULL) {

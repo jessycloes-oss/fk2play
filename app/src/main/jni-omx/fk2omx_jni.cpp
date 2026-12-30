@@ -43,12 +43,14 @@ struct Codec {
     unsigned lastRendered = 0;
     int width = 0, height = 0;
     bool hardwareOnly = true;
+    int delayMode = 0;
 
     void run() {
         decoder = new OMXDecoder();
         decoder->setNativeWindow(window);
         decoder->setSource(source);
         decoder->setHardwareOnly(hardwareOnly);
+        decoder->setOneInput(delayMode >= 1);
         status_t st = decoder->init();
         {
             std::lock_guard<std::mutex> l(mutex);
@@ -79,7 +81,8 @@ struct Codec {
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_fk2play_video_OmxDecoder_nativeCreate(JNIEnv *env, jclass, jobject surface,
-                                               jint width, jint height, jint fps, jboolean hwOnly) {
+                                               jint width, jint height, jint fps, jboolean hwOnly,
+                                               jint delayMode) {
     ANativeWindow *raw = ANativeWindow_fromSurface(env, surface);
     if (raw == nullptr) return 0;
     Codec *c = new Codec();
@@ -89,6 +92,8 @@ Java_com_fk2play_video_OmxDecoder_nativeCreate(JNIEnv *env, jclass, jobject surf
     c->height = height;
     c->source = new OMXSource(width, height, fps);
     c->hardwareOnly = hwOnly;
+    c->delayMode = delayMode;
+    c->source->setPushLast(delayMode >= 2);
     c->thread = std::thread(&Codec::run, c);
     {
         std::unique_lock<std::mutex> l(c->mutex);

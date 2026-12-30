@@ -1,5 +1,29 @@
 # Historique des versions
 
+## 3.1-beta — 30 décembre 2026 (pour les bêta-testeurs, pas encore essayée en voiture)
+
+Contient la 3.1-test (radio Honda, voir plus bas) et les corrections tirées des retours :
+
+- **Touches du volant** (#4, lukasz-800) : quand « Touches musique du volant » est décoché, FK2Play ne
+  reprend plus les touches ; le choix de la source revient au Honda. Défaut présent en 3.0.
+- **Son haché en roulant** (#1, lukasz-800) : dès que la réserve de son est vide, elle est reconstituée
+  (avant : seulement après 500 ms sans aucun son). Nouveau choix de réserve : 600 ms. Le Diagnostic
+  « Son » compte les coupures. La cause du retard du son en roulant reste inconnue.
+- **Retard de l'image** (#1, #12, #13 ; piste de jvifdz) : réglage Vidéo « Réduire le retard de l'image
+  (essai) », sur 0 par défaut. 1 = une image à la fois dans le décodeur ; 2 = pareil, et la dernière image
+  est poussée quand l'écran s'arrête. Si l'image se bloque, retour automatique au réglage de la 3.0.
+- **Icône « Réglages FK2Play »** (#1, Frozen666) : ouvre bien les réglages quand CarPlay est actif.
+- **Dongle refusé, phase 13** (#8) : essai de la PR #9 de Frozen666.
+- **Journal** (#13, jvifdz) : « Dernier plantage » et arrêt forcé par le Honda.
+- Reprend aussi les PR #10 et #11 de Frozen666.
+
+Mesures du retard sur émulateur Android 4.0.4 (décodeur logiciel, 10 images/s ; pas le Tegra) :
+réglage 0 : 814 ms ; 1 : 103 ms ; 2 : 32 ms. Écran qui s'arrête : 2,0 s, 0,24 s et 0,03 s en moyenne.
+
+*English*: beta for testers, not yet tried in a car. Honda radio fix, steering wheel source selection
+fixed when the music buttons are unticked, faster recovery after audio gaps, optional trial to reduce the
+picture delay (off by default), settings icon fixed, phase 13 fix (PR #9), crash log.
+
 ## 3.1-test — 22 décembre 2026 (radio Honda, à valider en voiture)
 
 Issues #5 et #6 : après le passage à la radio, FK2Play revenait par-dessus et la radio se coupait.

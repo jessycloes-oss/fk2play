@@ -19,6 +19,8 @@ public:
     void setSource(const sp<OMXSource> &source) { source_ = source; }
     /** false uniquement pour les tests dans l'emulateur (decodeur logiciel OMX d'Android). */
     void setHardwareOnly(bool on) { hardwareOnly_ = on; }
+    /** 3.1 : une seule image confiee au decodeur a la fois (voir init()). */
+    void setOneInput(bool on) { oneInput_ = on; }
     /** Cree et demarre le decodeur materiel ; != OK s'il n'y en a pas. */
     status_t init();
     /** Une image decodee -> affichee. Bloquant. */
@@ -40,6 +42,7 @@ private:
     sp<OMXSource> source_;
     char componentName_[64];
     bool hardwareOnly_ = true;
+    bool oneInput_ = false;
     unsigned reads_ = 0;
     unsigned queueErrors_ = 0;
     volatile unsigned rendered_;

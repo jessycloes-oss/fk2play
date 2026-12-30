@@ -243,11 +243,13 @@
         <item>None (as in 2.2)</item>
         <item>150 ms (default)</item>
         <item>300 ms</item>
+        <item>600 ms (sound a little later)</item>
     </string-array>
     <string-array name="audio_prebuffer_values">
         <item>0</item>
         <item>150</item>
         <item>300</item>
+        <item>600</item>
     </string-array>
     <string name="pref_title_74">Active settings</string>
     <string name="pref_summary_75">Tap to see every setting in use (photo to send for help). Also written in the start-up log at each connection</string>
@@ -260,4 +262,18 @@
     <string name="pref_summary_84">When you leave CarPlay for the radio, FK2Play pauses the iPhone, gives the sound back and does not come back by itself</string>
     <string name="pref_title_85">Pause CarPlay when leaving its screen</string>
     <string name="pref_summary_86">Try this if the radio still gets cut: music stops 3 s after leaving CarPlay and resumes when you come back</string>
+    <string name="pref_title_101">Reduce the picture delay (trial)</string>
+    <string name="pref_summary_102">Hardware decoder only. Applies the next time CarPlay is shown. If the picture gets stuck, FK2Play goes back to the 3.0 setting by itself</string>
+    <string name="pref_title_103">Last crash</string>
+    <string name="pref_summary_104">None recorded</string>
+    <string-array name="tegra_delay_labels">
+        <item>0 - Off, as in 3.0 (default)</item>
+        <item>1 - One picture at a time</item>
+        <item>2 - One at a time + push the last picture</item>
+    </string-array>
+    <string-array name="tegra_delay_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
 </resources>

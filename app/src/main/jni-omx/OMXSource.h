@@ -25,6 +25,8 @@ public:
     status_t stop() override;
     sp<MetaData> getFormat() override;
     void queueBuffer(MediaBuffer* buffer);
+    /** 3.1 : pousser la derniere image quand l'iPhone n'envoie plus rien (voir nextBuffer()). */
+    void setPushLast(bool on) { pushLast_ = on; }
 
     status_t pause() override { return ERROR_UNSUPPORTED; }
     status_t setBuffers(const Vector<MediaBuffer *> &buffers) override { return ERROR_UNSUPPORTED; }
@@ -45,6 +47,9 @@ private:
     std::condition_variable cond_;
 
     bool quitFlag_;
+    bool pushLast_ = false;
+    int pushesLeft_ = 0;
+    int64_t lastTimestampUs_ = 0;
     bool waitingForSync_;
     bool keyframeWanted_ = false;
     std::size_t droppedBuffers_;

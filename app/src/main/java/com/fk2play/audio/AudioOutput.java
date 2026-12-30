@@ -34,6 +34,8 @@ public class AudioOutput {
     private static final int MAIN_AUDIO_TYPE = 1;
     /** Un flux annexe sans son depuis ce delai est ferme (et la musique remontee). */
     private static final long AUX_IDLE_MS = 1500;
+    /** 3.1 : musique : controle de la piste vide quand aucun bloc n'arrive. */
+    private static final long EMPTY_CHECK_MS = 20;
 
     /** Reglages (CarPlayService.loadConfig). */
     public static volatile boolean duckDuringAlerts = true;
@@ -53,6 +55,14 @@ public class AudioOutput {
     public boolean musicPlaying() { return SystemClock.uptimeMillis() - lastMusic < 2500; }
 
     private static volatile long dropped;
+    /** 3.1 : coupures de la musique (reserve vide), depuis le lancement (Diagnostic). */
+    private static final AudioGaps gaps = new AudioGaps();
+
+    /** Coupures depuis le dernier appel, pour le journal ; null s'il n'y en a pas eu. */
+    public static String takeGapSummary() {
+        return gaps.takeSummary();
+    }
+
     private static volatile String lastStreams = "";
 
     private static final class Chunk {
@@ -176,7 +186,8 @@ public class AudioOutput {
     public static String diagnostic() {
         String s = lastStreams.isEmpty() ? Tr.s("aucun flux pour l'instant", "no stream yet") : lastStreams;
         return Tr.s("Flux recus : ", "Streams received: ") + s
-                + Tr.s("\nBlocs jetes (son en retard) : ", "\nDropped blocks (late audio): ") + dropped;
+                + Tr.s("\nBlocs jetes (son en retard) : ", "\nDropped blocks (late audio): ") + dropped
+                + "\n" + gaps.text();
     }
 
     /** Un flux audio de CarPlay : sa file, son thread, son AudioTrack. */
@@ -189,6 +200,8 @@ public class AudioOutput {
         private AudioTrack track;
         private boolean playing;
         private int bufferedBytes;
+        /** 3.1 : images audio ecrites dans la piste (modulo 2^32, comme la tete de lecture). */
+        private int writtenFrames;
         private long createdAt;
         private volatile boolean ducked;
         private boolean appliedDuck;
@@ -248,21 +261,18 @@ public class AudioOutput {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
             android.util.Log.i("FK2Audio", "flux ouvert : " + label());
             boolean aux = audioType != MAIN_AUDIO_TYPE;
+            boolean music = !aux && isMusic(decodeType);
             try {
                 while (alive) {
-                    Chunk c = queue.poll(aux ? 250 : 500, TimeUnit.MILLISECONDS);
+                    Chunk c = queue.poll(aux ? 250 : music && playing ? EMPTY_CHECK_MS : 500,
+                            TimeUnit.MILLISECONDS);
                     if (c == null) {
                         if (aux && SystemClock.uptimeMillis() - lastData > AUX_IDLE_MS) {
                             alive = false;          // alerte terminee : piste fermee
                         } else if (!playing && bufferedBytes > 0) {
                             startPlaying();         // fin de rafale : ne pas garder la reserve
-                        } else if (playing && !aux && isMusic(decodeType) && track != null) {
-                            // Coupure du Wi-Fi : la piste est vide. On se remet en attente pour
-                            // reconstituer la reserve a la reprise (une reprise nette, pas des saccades).
-                            track.pause();
-                            playing = false;
-                            bufferedBytes = 0;
-                            createdAt = SystemClock.uptimeMillis();
+                        } else if (music && playing && track != null && trackEmpty()) {
+                            rebuildReserve();
                         }
                         if (aux) updateDucking();
                         continue;
@@ -270,6 +280,13 @@ public class AudioOutput {
                     if (c.stop) break;
                     try {
                         if (aux) updateDucking();
+                        if (music) {
+                            // La piste a pu se vider entre deux blocs arrives au compte-gouttes.
+                            if (playing && track != null && trackEmpty()) rebuildReserve();
+                            if (gaps.dataArrived(SystemClock.uptimeMillis())) {
+                                android.util.Log.i("FK2Audio", "coupure de la musique : " + gaps.text());
+                            }
+                        }
                         write(c);
                     } catch (Exception ignored) {
                     } finally {
@@ -285,6 +302,24 @@ public class AudioOutput {
             }
         }
 
+        /** La piste a joue tout ce qu'on lui a donne (a 5 ms pres). */
+        private boolean trackEmpty() {
+            return writtenFrames - track.getPlaybackHeadPosition() <= format(decodeType)[0] / 200;
+        }
+
+        /**
+         * 3.1 : la piste est vide (Wi-Fi en retard). On arrete la lecture tout de suite pour
+         * reconstituer la reserve : une seule coupure nette. Avant, on attendait 500 ms sans aucun
+         * bloc : avec des blocs au compte-gouttes, le son restait hache sans jamais se reconstituer.
+         */
+        private void rebuildReserve() {
+            track.pause();
+            playing = false;
+            bufferedBytes = 0;
+            createdAt = SystemClock.uptimeMillis();
+            gaps.trackEmpty(createdAt);
+        }
+
         private void write(Chunk c) {
             if (track == null) {
                 track = create();
@@ -292,6 +327,7 @@ public class AudioOutput {
                 createdAt = SystemClock.uptimeMillis();
                 playing = false;
                 bufferedBytes = 0;
+                writtenFrames = 0;
             }
             if (ducked != appliedDuck) {
                 appliedDuck = ducked;
@@ -299,10 +335,11 @@ public class AudioOutput {
                 float v = ducked ? duckVolume : 1f;
                 track.setStereoVolume(v, v);
             }
-            track.write(c.d, 0, c.len);
+            int[] f = format(decodeType);
+            int n = track.write(c.d, 0, c.len);
+            if (n > 0) writtenFrames += n / (f[1] * 2);
             if (!playing) {
                 bufferedBytes += c.len;
-                int[] f = format(decodeType);
                 int want = isMusic(decodeType) ? prebufferMs * f[0] / 1000 * f[1] * 2 : 0;
                 if (bufferedBytes >= want || SystemClock.uptimeMillis() - createdAt > 2L * prebufferMs + 100) {
                     startPlaying();
@@ -321,9 +358,9 @@ public class AudioOutput {
             int[] f = format(decodeType);
             int ch = f[1] == 2 ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_OUT_MONO;
             int min = AudioTrack.getMinBufferSize(f[0], ch, AudioFormat.ENCODING_PCM_16BIT);
-            // Musique : tampon de 0,4 s au moins (la reserve de 150 ms doit y tenir avant play()).
+            // Musique : la reserve doit tenir dans le tampon avant play(), sinon write() se bloque.
             int size = Math.max(min * 4, 16384);
-            if (isMusic(decodeType)) size = Math.max(size, f[0] * f[1] * 2 * 2 / 5);
+            if (isMusic(decodeType)) size = Math.max(size, f[0] / 1000 * f[1] * 2 * Math.max(400, prebufferMs + 250));
             AudioTrack t = new AudioTrack(AudioManager.STREAM_MUSIC, f[0], ch,
                     AudioFormat.ENCODING_PCM_16BIT, size, AudioTrack.MODE_STREAM);
             if (t.getState() != AudioTrack.STATE_INITIALIZED) {
