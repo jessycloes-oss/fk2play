@@ -40,6 +40,21 @@ public final class Messages {
         return sendFile(path, value.getBytes(ASCII));
     }
 
+    /**
+     * Zone d'image enregistree dans le dongle (elle y reste apres un debranchement) : plein ecran.
+     * Largeur, hauteur, largeur, hauteur, x, y.
+     */
+    public static Msg viewArea(DongleConfig c) {
+        return sendFile("/etc/RiddleBoxData/HU_VIEWAREA_INFO", Msg.le(24)
+                .putInt(c.width).putInt(c.height).putInt(c.width).putInt(c.height).putInt(0).putInt(0).array());
+    }
+
+    /** Zone de securite enregistree dans le dongle : largeur, hauteur, x, y, dessin hors zone (0 = non). */
+    public static Msg safeArea(DongleConfig c) {
+        return sendFile("/etc/RiddleBoxData/HU_SAFEAREA_INFO", Msg.le(20)
+                .putInt(c.width).putInt(c.height).putInt(0).putInt(0).putInt(0).array());
+    }
+
     public static Msg command(int cmd) {
         return new Msg(Msg.COMMAND, Msg.le(4).putInt(cmd).array());
     }

@@ -42,12 +42,28 @@ public class ProtocolTest {
         byte[] lastVideo; int lastAudioType = -1; int lastAudioLen; int lastAudioStream = -1;
         public void onPhoneConnected(int t, boolean w) { events.add("connected:" + t + ":" + w); }
         public void onPhoneDisconnected() { events.add("disconnected"); }
+        public void onScreenRejected(int w, int h, boolean r) { events.add("rejected:" + w + "x" + h + ":" + r); }
         public void onVideo(int w, int h, byte[] d, int o, int l) { lastVideo = Arrays.copyOfRange(d, o, o + l); events.add("video:" + w + "x" + h + ":" + l); }
         public void onAudio(int at, int t, byte[] d, int o, int l) { lastAudioStream = at;  lastAudioType = t; lastAudioLen = l; events.add("audio:" + t + ":" + l); }
         public void onAudioCommand(int c) { events.add("audiocmd:" + c); }
         public void onStatus(String m) { }
         public void onError(Exception e) { events.add("error:" + e.getMessage()); }
         String next() throws InterruptedException { String s = events.poll(3, TimeUnit.SECONDS); return s == null ? "(timeout)" : s; }
+    }
+
+    /** Contenus envoyes au dongle pour ce fichier, dans l'ordre. */
+    static List<byte[]> files(FakeTransport tr, String path) throws Exception {
+        List<byte[]> found = new ArrayList<byte[]>();
+        synchronized (tr.sent) {
+            for (Msg m : tr.sent) {
+                if (m.type != Msg.SEND_FILE) continue;
+                ByteBuffer b = ByteBuffer.wrap(m.payload).order(ByteOrder.LITTLE_ENDIAN);
+                byte[] name = new byte[b.getInt()]; b.get(name);
+                byte[] content = new byte[b.getInt()]; b.get(content);
+                if (new String(name, "US-ASCII").equals(path + "\0")) found.add(content);
+            }
+        }
+        return found;
     }
 
     static ByteBuffer le(int n) { return ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN); }
@@ -124,6 +140,26 @@ public class ProtocolTest {
         tr.dongleSends(new Msg(Msg.HEARTBEAT, null));
         tr.dongleSends(new Msg(Msg.UNPLUGGED, null));
         check(rec.next().equals("disconnected"), "UNPLUGGED -> deconnexion (heartbeat ignore)");
+
+        System.out.println("== Negociation refusee (phase 13) ==");
+        String view = "/etc/RiddleBoxData/HU_VIEWAREA_INFO", safe = "/etc/RiddleBoxData/HU_SAFEAREA_INFO";
+        for (int phase : new int[]{7, 8, 0}) tr.dongleSends(new Msg(Msg.PHASE, le(4).putInt(phase).array()));
+        tr.dongleSends(new Msg(Msg.UNPLUGGED, null));
+        check(rec.next().equals("disconnected"), "phases 7, 8 et 0 : aucun refus signale");
+        check(files(tr, view).isEmpty() && files(tr, safe).isEmpty(), "zone d'ecran du dongle intacte sans refus");
+        for (int i = 0; i < 2; i++) {
+            tr.dongleSends(new Msg(Msg.PHASE, le(4).putInt(13).array()));
+            check(rec.next().equals("rejected:800x480:" + (i == 0)), "phase 13 -> refus signale (" + (i + 1) + ")");
+            tr.dongleSends(new Msg(Msg.UNPLUGGED, null));
+            check(rec.next().equals("disconnected"), "puis deconnexion de l'iPhone (" + (i + 1) + ")");
+        }
+        Thread.sleep(300);
+        List<byte[]> v = files(tr, view), sa = files(tr, safe);
+        check(v.size() == 1 && sa.size() == 1, "zone d'ecran reecrite une seule fois par session");
+        check(v.size() == 1 && Arrays.equals(v.get(0), le(24).putInt(800).putInt(480).putInt(800).putInt(480).putInt(0).putInt(0).array()),
+                "zone d'image 800x480 en 0,0");
+        check(sa.size() == 1 && Arrays.equals(sa.get(0), le(20).putInt(800).putInt(480).putInt(0).putInt(0).putInt(0).array()),
+                "zone de securite 800x480 en 0,0");
 
         System.out.println("== Tactile (1.7 : envoi asynchrone, glissements fusionnes) ==");
         tr.writeDelayMs = 3;   // USB lent / occupe

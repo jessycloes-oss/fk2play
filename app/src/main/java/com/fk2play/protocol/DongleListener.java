@@ -7,6 +7,13 @@ public interface DongleListener {
 
     void onPhoneDisconnected();
 
+    /**
+     * Negociation CarPlay refusee (phase 13). areaRewritten : la session vient de demander au dongle
+     * de remettre sa zone d'ecran a la taille demandee (une fois par session). Il faut rebrancher le
+     * dongle ensuite : la reparation n'a ete verifiee qu'apres son redemarrage.
+     */
+    void onScreenRejected(int width, int height, boolean areaRewritten);
+
     /** Trame H.264 Annex-B (data[off..off+len]). */
     void onVideo(int width, int height, byte[] data, int off, int len);
 
