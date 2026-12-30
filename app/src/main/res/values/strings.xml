@@ -144,6 +144,8 @@
     <string name="pref_summary_12">Next / previous track from the wheel while the CarPlay screen is shown</string>
     <string name="pref_title_13">Honda steering wheel address</string>
     <string name="pref_summary_14">Change only if the left / right buttons do not respond (260 by default)</string>
+    <string name="pref_title_112">BACK goes back inside CarPlay (experimental)</string>
+    <string name="pref_summary_113">BACK returns to the previous CarPlay screen instead of leaving FK2Play. Use HOME to leave</string>
     <string name="pref_title_15">Calls through the car Bluetooth</string>
     <string name="pref_summary_16">Music over USB, calls through the stock hands-free kit (microphone and wheel buttons). The iPhone must stay connected to HandsFreeLink.</string>
     <string name="pref_title_17">Return to CarPlay as soon as a call ends</string>

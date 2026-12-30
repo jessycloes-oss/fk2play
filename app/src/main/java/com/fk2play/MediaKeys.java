@@ -96,6 +96,16 @@ public final class MediaKeys {
         return true;
     }
 
+    static boolean backInCarPlay(Context ctx) {
+        return PreferenceManager.getDefaultSharedPreferences(ctx).getBoolean("back_in_carplay", false);
+    }
+
+    /** Touche RETOUR -> « retour » dans CarPlay. */
+    static void back(Context ctx, DongleSession s) {
+        log(ctx, KeyEvent.KEYCODE_BACK, "ecran", Msg.CMD_BACK);
+        s.sendCommand(Msg.CMD_BACK);
+    }
+
     static int commandFor(int keyCode, boolean inCall) {
         switch (keyCode) {
             case HONDA_NEXT:

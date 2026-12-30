@@ -82,6 +82,8 @@
     <string name="pref_summary_12">Piste suivante / precedente au volant quand l\'ecran CarPlay est affiche</string>
     <string name="pref_title_13">Adresse volant Honda</string>
     <string name="pref_summary_14">A changer seulement si les touches gauche / droite ne reagissent pas (260 par defaut)</string>
+    <string name="pref_title_112">RETOUR revient en arriere dans CarPlay (experimental)</string>
+    <string name="pref_summary_113">RETOUR affiche l\'ecran CarPlay precedent au lieu de quitter FK2Play. HOME pour sortir</string>
     <string name="pref_title_15">Appels via le Bluetooth de la voiture</string>
     <string name="pref_summary_16">Musique par USB, appels par le kit mains libres d\'origine (micro et touches du volant). L\'iPhone doit rester connecte a HandsFreeLink.</string>
     <string name="pref_title_17">Revenir a CarPlay des la fin d\'un appel</string>
