@@ -46,6 +46,7 @@ public final class Msg {
     public static final int CMD_MIC_BOX = 15;
     public static final int CMD_NIGHT_ON = 16;
     public static final int CMD_NIGHT_OFF = 17;
+    public static final int CMD_MIC_PHONE = 21;          // micro de l'iPhone (UsePhoneMic)
     public static final int CMD_AUDIO_TRANSFER_ON = 22;  // audio via Bluetooth
     public static final int CMD_AUDIO_TRANSFER_OFF = 23; // audio via USB (vers l'autoradio)
     public static final int CMD_WIFI_24G = 24;

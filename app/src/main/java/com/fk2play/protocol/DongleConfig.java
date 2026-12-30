@@ -14,6 +14,8 @@ public class DongleConfig {
     public boolean wifi5g = true;
     /** true = micro de l'autoradio (AudioRecord) ; false = micro integre au dongle s'il en a un. */
     public boolean useCarMic = true;
+    /** true = l'iPhone garde son propre micro pour Siri, la dictee et les appels ; prioritaire sur useCarMic. */
+    public boolean usePhoneMic = false;
     /** true = audio CarPlay renvoye par USB et joue par l'application. */
     public boolean audioOverUsb = true;
     /**
@@ -27,4 +29,10 @@ public class DongleConfig {
     /** Decodage allege automatique quand l'autoradio n'arrive plus a suivre. */
     public boolean adaptiveVideo = true;
     public int mediaDelayMs = 300;
+
+    /** Commande qui dit au dongle quel micro utiliser. */
+    public int micCommand() {
+        if (usePhoneMic) return Msg.CMD_MIC_PHONE;
+        return useCarMic ? Msg.CMD_MIC_CAR : Msg.CMD_MIC_BOX;
+    }
 }

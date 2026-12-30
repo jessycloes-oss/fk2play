@@ -150,6 +150,8 @@
     <string name="pref_summary_18">Without waiting for the Honda to leave its phone screen</string>
     <string name="pref_title_19">CarPlay sound through the head unit (USB)</string>
     <string name="pref_summary_20">Untick to let the sound go over Bluetooth</string>
+    <string name="pref_title_110">Use the iPhone microphone (experimental)</string>
+    <string name="pref_summary_111">Siri, dictation and calls use the microphone of the iPhone itself. Replaces the car or dongle microphone</string>
     <string name="pref_title_21">Use the car microphone</string>
     <string name="pref_summary_22">Untick if your dongle has a built-in microphone</string>
     <string name="pref_title_23">Test the car microphone</string>

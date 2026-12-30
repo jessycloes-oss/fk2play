@@ -71,7 +71,7 @@ public class DongleSession {
         send(Messages.boxSettings(c, System.currentTimeMillis() / 1000L));
         send(Messages.command(Msg.CMD_WIFI_ENABLE));
         send(Messages.command(c.wifi5g ? Msg.CMD_WIFI_5G : Msg.CMD_WIFI_24G));
-        send(Messages.command(c.useCarMic ? Msg.CMD_MIC_CAR : Msg.CMD_MIC_BOX));
+        send(Messages.command(c.micCommand()));
         send(Messages.command(c.audioOverUsb ? Msg.CMD_AUDIO_TRANSFER_OFF : Msg.CMD_AUDIO_TRANSFER_ON));
         listener.onStatus(com.fk2play.Tr.fr() ? READY_PREFIX_FR + ", en attente de l'iPhone..." : READY_PREFIX_EN + ", waiting for the iPhone...");
         // Demande de connexion auto au dernier iPhone apparie (sans fil)

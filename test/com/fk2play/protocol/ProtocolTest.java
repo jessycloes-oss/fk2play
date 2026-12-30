@@ -90,6 +90,29 @@ public class ProtocolTest {
         try { byte[] bad = hb.clone(); bad[12] = 0; Msg.decodeHeader(bad); } catch (Msg.ProtocolException e) { rejected = true; }
         check(rejected, "en-tete corrompu rejete");
 
+        System.out.println("== Choix du micro ==");
+        DongleConfig mc = new DongleConfig();
+        check(mc.micCommand() == 7, "par defaut : micro de la voiture (7)");
+        mc.useCarMic = false;
+        check(mc.micCommand() == 15, "micro voiture decoche : micro du dongle (15)");
+        mc.usePhoneMic = true;
+        check(mc.micCommand() == 21, "micro de l'iPhone (21)");
+        mc.useCarMic = true;
+        check(mc.micCommand() == 21, "micro de l'iPhone prioritaire sur celui de la voiture");
+        FakeTransport mt = new FakeTransport();
+        mc.useCarMic = false;
+        new DongleSession(mt, mc, new Recorder()).sendInit();
+        int phone = 0, other = 0;
+        synchronized (mt.sent) {
+            for (Msg m : mt.sent) {
+                if (m.type != Msg.COMMAND) continue;
+                int cmd = ByteBuffer.wrap(m.payload).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                if (cmd == 21) phone++;
+                if (cmd == 7 || cmd == 15) other++;
+            }
+        }
+        check(phone == 1 && other == 0, "ouverture : une seule commande de micro, la 21");
+
         System.out.println("== Session avec faux dongle ==");
         FakeTransport tr = new FakeTransport();
         Recorder rec = new Recorder();

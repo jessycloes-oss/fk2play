@@ -154,6 +154,7 @@ public class MicTestActivity extends Activity {
             e.putString("mic_source", String.valueOf(src));
             e.putString("mic_rate", String.valueOf(rate));
             e.putBoolean("car_mic", true);
+            e.putBoolean("phone_mic", false);
             String name = src < SOURCE_NAMES.length ? SOURCE_NAMES[src] : String.valueOf(src);
             msg = Tr.fr()
                     ? "\nMICRO TROUVE : " + name + " a " + rate + " Hz (niveau " + rms + ").\n"

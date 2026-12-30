@@ -84,7 +84,14 @@
             android:summary="@string/pref_summary_20"
             android:defaultValue="true" />
         <CheckBoxPreference
+            android:key="phone_mic"
+            android:title="@string/pref_title_110"
+            android:summary="@string/pref_summary_111"
+            android:defaultValue="false"
+            android:disableDependentsState="true" />
+        <CheckBoxPreference
             android:key="car_mic"
+            android:dependency="phone_mic"
             android:title="@string/pref_title_21"
             android:summary="@string/pref_summary_22"
             android:defaultValue="true" />

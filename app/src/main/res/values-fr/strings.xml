@@ -88,6 +88,8 @@
     <string name="pref_summary_18">Sans attendre que le Honda quitte son ecran telephone</string>
     <string name="pref_title_19">Son CarPlay via l\'autoradio (USB)</string>
     <string name="pref_summary_20">Decocher pour laisser le son passer en Bluetooth</string>
+    <string name="pref_title_110">Utiliser le micro de l\'iPhone (experimental)</string>
+    <string name="pref_summary_111">Siri, la dictee et les appels utilisent le micro de l\'iPhone lui-meme. Remplace le micro de la voiture ou du dongle</string>
     <string name="pref_title_21">Utiliser le micro de la voiture</string>
     <string name="pref_summary_22">Decocher si votre dongle a un micro integre</string>
     <string name="pref_title_23">Tester le micro de la voiture</string>

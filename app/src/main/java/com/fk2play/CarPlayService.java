@@ -347,7 +347,7 @@ public class CarPlayService extends Service implements DongleListener,
 
     private static String initKey(DongleConfig c) {
         return c.width + "x" + c.height + "@" + c.fps + "/" + c.nightMode + "/" + c.handDrive
-                + "/" + c.wifi5g + "/" + c.useCarMic + "/" + c.audioOverUsb + "/" + c.mediaDelayMs;
+                + "/" + c.wifi5g + "/" + c.micCommand() + "/" + c.audioOverUsb + "/" + c.mediaDelayMs;
     }
 
     // ---------------------------------------------------------------- Connexion USB
@@ -963,7 +963,9 @@ public class CarPlayService extends Service implements DongleListener,
         c.handDrive = p.getBoolean("right_hand_drive", false) ? 1 : 0;
         c.nightMode = p.getBoolean("night_mode", false);
         c.wifi5g = p.getBoolean("wifi_5g", true);
-        c.useCarMic = p.getBoolean("car_mic", true);
+        // Micro de l'iPhone : FK2Play ne capture rien et n'envoie aucun son de micro au dongle.
+        c.usePhoneMic = p.getBoolean("phone_mic", false);
+        c.useCarMic = !c.usePhoneMic && p.getBoolean("car_mic", true);
         c.audioOverUsb = p.getBoolean("audio_usb", true);
         c.callsViaCarBluetooth = p.getBoolean("calls_car_bt", false);
         c.returnAfterCall = p.getBoolean("return_after_call", true);
