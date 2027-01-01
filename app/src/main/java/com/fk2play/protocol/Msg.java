@@ -86,6 +86,8 @@ public final class Msg {
 
     public final int type;
     public final byte[] payload;
+    /** Tactile « tous les points » : ecart minimal (ms) avec le point precedent ; 0 = envoi immediat. */
+    int gapMs;
 
     public Msg(int type, byte[] payload) {
         this.type = type;

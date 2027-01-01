@@ -77,6 +77,8 @@
     <string name="pref_title_7">Fluidite automatique</string>
     <string name="pref_summary_8">Allege le decodage quand l\'autoradio est charge (image un peu moins fine pendant ce temps)</string>
     <string name="pref_title_9">Mode nuit CarPlay</string>
+    <string name="pref_title_114">Envoyer tous les points d\'un glissement (experimental)</string>
+    <string name="pref_summary_115">A essayer si les glissements partent parfois a la mauvaise vitesse ou dans le mauvais sens. Pris en compte au prochain toucher</string>
     <string name="pref_title_10">Audio</string>
     <string name="pref_title_11">Touches musique du volant</string>
     <string name="pref_summary_12">Piste suivante / precedente au volant quand l\'ecran CarPlay est affiche</string>

@@ -18,6 +18,7 @@ public class ProtocolTest {
         final PipedInputStream fromDongle = new PipedInputStream(1 << 20);
         final PipedOutputStream dongleOut;
         final List<Msg> sent = Collections.synchronizedList(new ArrayList<Msg>());
+        final List<Long> sentAt = Collections.synchronizedList(new ArrayList<Long>());
         final ByteArrayOutputStream pending = new ByteArrayOutputStream();
         FakeTransport() throws IOException { dongleOut = new PipedOutputStream(fromDongle); }
         public void readFully(byte[] b, int off, int len) throws IOException {
@@ -31,10 +32,26 @@ public class ProtocolTest {
                 int[] tl = Msg.decodeHeader(d);
                 if (d.length != 16 + tl[1]) throw new IOException("longueur incoherente");
                 sent.add(new Msg(tl[0], Arrays.copyOfRange(d, 16, d.length)));
+                sentAt.add(System.nanoTime());
             } catch (Msg.ProtocolException e) { throw new IOException(e); }
         }
         public void close() { try { dongleOut.close(); } catch (IOException ignored) {} }
         void dongleSends(Msg m) throws IOException { dongleOut.write(m.encode()); dongleOut.flush(); }
+    }
+
+    /** Messages tactiles envoyes depuis « from » : {action, x, microsecondes depuis le precedent}. */
+    static List<int[]> touches(FakeTransport tr, int from) {
+        List<int[]> r = new ArrayList<int[]>();
+        long prev = 0;
+        for (int i = from; i < tr.sentAt.size(); i++) {
+            Msg m = tr.sent.get(i);
+            if (m.type != Msg.TOUCH) continue;
+            ByteBuffer b = ByteBuffer.wrap(m.payload).order(ByteOrder.LITTLE_ENDIAN);
+            long at = tr.sentAt.get(i);
+            r.add(new int[]{b.getInt(), b.getInt(), (int) ((at - prev) / 1000L)});
+            prev = at;
+        }
+        return r;
     }
 
     static class Recorder implements DongleListener {
@@ -185,6 +202,31 @@ public class ProtocolTest {
         check(firstAct == Msg.TOUCH_DOWN && lastAct == Msg.TOUCH_UP, "appui et relache jamais perdus, dans l'ordre");
         check(moves >= 1 && moves < 60, "glissements fusionnes (" + moves + " envoyes sur 60)");
         check(lastMoveX == 7000, "derniere position du doigt transmise (x=" + lastMoveX + ")");
+
+        System.out.println("== Tactile : option « tous les points » ==");
+        int b1 = tr.sent.size();
+        s.sendTouchPoint(Msg.TOUCH_DOWN, 0.1f, 0.5f, 0);
+        for (int i = 1; i <= 6; i++) s.sendTouchPoint(Msg.TOUCH_MOVE, 0.1f + i * 0.1f, 0.5f, 16);
+        s.sendTouchPoint(Msg.TOUCH_UP, 0.7f, 0.5f, 16);
+        Thread.sleep(300);
+        List<int[]> pts = touches(tr, b1);
+        boolean ordered = pts.size() == 8 && pts.get(0)[0] == Msg.TOUCH_DOWN && pts.get(7)[0] == Msg.TOUCH_UP;
+        for (int i = 1; ordered && i <= 6; i++) ordered = pts.get(i)[0] == Msg.TOUCH_MOVE && Math.abs(pts.get(i)[1] - 1000 - i * 1000) <= 1;
+        check(ordered, "6 points groupes : tous envoyes, dans l'ordre (" + pts.size() + " messages)");
+        boolean spaced = pts.size() == 8;
+        for (int i = 1; spaced && i < 8; i++) spaced = pts.get(i)[2] >= 6000;
+        check(spaced, "points groupes espaces, pas envoyes d'un coup");
+
+        int b2 = tr.sent.size();
+        s.sendTouchPoint(Msg.TOUCH_DOWN, 0.1f, 0.5f, 0);
+        for (int i = 1; i <= 60; i++) s.sendTouchPoint(Msg.TOUCH_MOVE, 0.1f + i * 0.01f, 0.5f, 16);
+        s.sendTouchPoint(Msg.TOUCH_UP, 0.7f, 0.5f, 16);
+        Thread.sleep(400);
+        pts = touches(tr, b2);
+        int n = pts.size();
+        check(n >= 3 && n <= 2 + DongleSession.MAX_PENDING_MOVES + 1, "retard limite : " + (n - 2) + " glissements envoyes sur 60");
+        check(pts.get(0)[0] == Msg.TOUCH_DOWN && pts.get(n - 1)[0] == Msg.TOUCH_UP && pts.get(n - 2)[1] == 7000,
+                "appui, derniere position et relache jamais perdus");
 
         Thread.sleep(2300);
         int beats = 0;
