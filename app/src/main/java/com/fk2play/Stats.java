@@ -77,7 +77,7 @@ public final class Stats {
     }
 
     // 2.3 : diagnostic du tactile (cumule depuis le lancement, affiche dans les reglages)
-    private static int tGestures, tMoves, tSkipped, tLate;
+    private static int tGestures, tMoves, tSkipped, tLate, tHistory;
     private static long tLastEvt, tMaxGap;
     /** Requested frame rate of the current session (Diagnostic). */
     public static volatile int requestedFps;
@@ -100,10 +100,14 @@ public final class Stats {
         tLastEvt = action == com.fk2play.protocol.Msg.TOUCH_UP ? 0 : now;
     }
 
+    /** Points intermediaires que le Honda a livres groupes avec un glissement (envoyes ou non). */
+    public static synchronized void touchHistory(int points) { tHistory += points; }
+
     public static synchronized String touchDiagnostic() {
         return com.fk2play.Tr.s("Gestes : ", "Gestures: ") + tGestures
                 + com.fk2play.Tr.s(", glissements envoyes : ", ", moves sent: ") + tMoves
                 + com.fk2play.Tr.s(" (identiques ignores : ", " (duplicates skipped: ") + tSkipped + ")"
+                + com.fk2play.Tr.s("\nPoints intermediaires recus : ", "\nIntermediate points received: ") + tHistory
                 + com.fk2play.Tr.s("\nGlissements livres en retard par le Honda (> 50 ms) : ",
                         "\nMoves delivered late by the Honda (> 50 ms): ") + tLate
                 + com.fk2play.Tr.s(" (pire : ", " (worst: ") + tMaxGap + " ms)"

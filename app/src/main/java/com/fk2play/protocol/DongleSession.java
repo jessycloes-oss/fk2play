@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
+import java.util.Iterator;
 
 /**
  * Pilote une session avec le dongle : sequence d'initialisation, battement de coeur
@@ -28,6 +29,12 @@ public class DongleSession {
     /** Messages de l'interface (tactile, commandes) envoyes par un thread dedie. */
     private final ArrayDeque<Msg> outbox = new ArrayDeque<Msg>();
     private static final int OUTBOX_MAX = 64;
+    /**
+     * Option « tous les points d'un glissement » : au plus MAX_PENDING_MOVES points en attente, espaces
+     * d'au plus MAX_MOVE_GAP_MS. Une file pleine se vide donc en 64 ms environ une fois le doigt leve.
+     */
+    static final int MAX_PENDING_MOVES = 8;
+    static final int MAX_MOVE_GAP_MS = 8;
     /** Zone d'ecran du dongle deja reecrite pendant cette session (une seule fois suffit). */
     private boolean areaReset;
 
@@ -103,7 +110,8 @@ public class DongleSession {
             if (m.type == Msg.TOUCH && Messages.isTouchMove(m)) {
                 Msg last = outbox.peekLast();
                 if (last != null && last.type == Msg.TOUCH && Messages.isTouchMove(last)) {
-                    outbox.pollLast();
+                    if (m.gapMs == 0) outbox.pollLast();
+                    else if (pendingMoves() >= MAX_PENDING_MOVES) thinPendingMoves(m);
                 }
             }
             if (outbox.size() >= OUTBOX_MAX) outbox.pollFirst();
@@ -116,11 +124,57 @@ public class DongleSession {
         sendQuietly(Messages.touch(action, x, y));
     }
 
+    /**
+     * Comme sendTouch, mais les glissements en attente ne sont pas fusionnes : l'iPhone recoit tout le
+     * trajet du doigt. Le message n'a pas d'heure : des points envoyes d'un coup feraient croire a un
+     * geste tres rapide. On garde donc un ecart entre eux (elapsedMs = temps depuis le point precedent).
+     */
+    public void sendTouchPoint(int action, float x, float y, long elapsedMs) {
+        Msg m = Messages.touch(action, x, y);
+        if (action != Msg.TOUCH_DOWN) {
+            m.gapMs = (int) Math.max(1, Math.min(MAX_MOVE_GAP_MS, elapsedMs));
+            m.spanMs = Math.max(1, elapsedMs);
+        }
+        sendQuietly(m);
+    }
+
+    /** Glissements en attente a la fin de la file (a appeler avec le verrou outbox). */
+    private int pendingMoves() {
+        int n = 0;
+        for (Iterator<Msg> it = outbox.descendingIterator(); it.hasNext(); n++) {
+            Msg p = it.next();
+            if (p.type != Msg.TOUCH || !Messages.isTouchMove(p)) break;
+        }
+        return n;
+    }
+
+    /**
+     * File pleine : on retire le glissement le plus rapproche de ses voisins dans le temps, pour garder
+     * des points repartis sur tout le trajet. Retirer toujours le dernier ferait un saut en fin de geste,
+     * juste avant le relache. « added » est le point qui va etre ajoute (verrou outbox tenu).
+     */
+    private void thinPendingMoves(Msg added) {
+        Msg next = added, drop = null, heir = null;
+        for (Iterator<Msg> it = outbox.descendingIterator(); it.hasNext(); ) {
+            Msg p = it.next();
+            if (p.type != Msg.TOUCH || !Messages.isTouchMove(p)) break;
+            if (drop == null || p.spanMs + next.spanMs < drop.spanMs + heir.spanMs) {
+                drop = p;
+                heir = next;
+            }
+            next = p;
+        }
+        if (drop == null) return;
+        heir.spanMs += drop.spanMs;
+        outbox.removeLastOccurrence(drop);
+    }
+
     public void sendCommand(int cmd) {
         sendQuietly(Messages.command(cmd));
     }
 
     private void writeLoop() {
+        long lastTouchAt = System.nanoTime();
         while (running) {
             Msg m;
             synchronized (outbox) {
@@ -134,8 +188,19 @@ public class DongleSession {
                 m = outbox.pollFirst();
             }
             if (m == null) continue;
+            if (m.gapMs > 0) {
+                long waitMs = m.gapMs - (System.nanoTime() - lastTouchAt) / 1000000L;
+                if (waitMs > 0) {
+                    try {
+                        Thread.sleep(waitMs);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            }
             try {
                 send(m);
+                if (m.type == Msg.TOUCH) lastTouchAt = System.nanoTime();
             } catch (IOException e) {
                 if (running) listener.onError(e);
                 return;

@@ -150,6 +150,13 @@ public class CarPlayActivity extends Activity implements SurfaceHolder.Callback,
         }
         // 2.3 : un glissement a la meme position que le precedent n'apporte rien a l'iPhone :
         // on ne l'envoie pas (moins de trafic USB devant les gestes utiles).
+        if (action == Msg.TOUCH_DOWN) {
+            allPoints = PreferenceManager.getDefaultSharedPreferences(this).getBoolean("touch_all_points", false);
+        }
+        if (action == Msg.TOUCH_MOVE && e.getHistorySize() > 0) {
+            Stats.touchHistory(e.getHistorySize());
+            if (allPoints) sendHistory(s, v, e);
+        }
         float x = e.getX() / v.getWidth(), y = e.getY() / v.getHeight();
         int ix = (int) (x * 10000f), iy = (int) (y * 10000f);
         boolean same = action == Msg.TOUCH_MOVE && ix == lastTouchX && iy == lastTouchY;
@@ -159,12 +166,32 @@ public class CarPlayActivity extends Activity implements SurfaceHolder.Callback,
         lastTouchX = ix;
         lastTouchY = iy;
         long t0 = System.nanoTime();
-        s.sendTouch(action, x, y);
+        if (allPoints) s.sendTouchPoint(action, x, y, e.getEventTime() - lastPointAt);
+        else s.sendTouch(action, x, y);
+        lastPointAt = e.getEventTime();
         Stats.touchSent(System.nanoTime() - t0);
         return true;
     }
 
     private int lastTouchX = -1, lastTouchY = -1;
+    /** Reglage « tous les points d'un glissement », relu a chaque appui. */
+    private boolean allPoints;
+    /** Heure Android du dernier point envoye. */
+    private long lastPointAt;
+
+    /** Android groupe les points d'un geste quand l'appli est occupee : on envoie aussi les points intermediaires. */
+    private void sendHistory(DongleSession s, View v, MotionEvent e) {
+        for (int i = 0; i < e.getHistorySize(); i++) {
+            float x = e.getHistoricalX(i) / v.getWidth(), y = e.getHistoricalY(i) / v.getHeight();
+            int ix = (int) (x * 10000f), iy = (int) (y * 10000f);
+            if (ix == lastTouchX && iy == lastTouchY) continue;
+            lastTouchX = ix;
+            lastTouchY = iy;
+            long at = e.getHistoricalEventTime(i);
+            s.sendTouchPoint(Msg.TOUCH_MOVE, x, y, at - lastPointAt);
+            lastPointAt = at;
+        }
+    }
 
     /** Touches multimedia (volant / facade) -> commandes CarPlay. */
     @Override

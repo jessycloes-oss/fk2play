@@ -139,6 +139,8 @@
     <string name="pref_title_7">Automatic smoothness</string>
     <string name="pref_summary_8">Lightens decoding when the head unit is busy (slightly softer picture meanwhile)</string>
     <string name="pref_title_9">CarPlay night mode</string>
+    <string name="pref_title_114">Send every point of a swipe (experimental)</string>
+    <string name="pref_summary_115">Try this if swipes sometimes go at the wrong speed or in the wrong direction. Applied at the next touch</string>
     <string name="pref_title_10">Audio</string>
     <string name="pref_title_11">Steering wheel music buttons</string>
     <string name="pref_summary_12">Next / previous track from the wheel while the CarPlay screen is shown</string>

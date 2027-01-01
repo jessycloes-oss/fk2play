@@ -43,6 +43,11 @@
             android:key="night_mode"
             android:title="@string/pref_title_9"
             android:defaultValue="false" />
+        <CheckBoxPreference
+            android:key="touch_all_points"
+            android:title="@string/pref_title_114"
+            android:summary="@string/pref_summary_115"
+            android:defaultValue="false" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_title_10">
         <CheckBoxPreference
