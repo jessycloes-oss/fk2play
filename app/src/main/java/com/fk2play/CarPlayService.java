@@ -24,6 +24,7 @@ import com.fk2play.protocol.DongleSession;
 import com.fk2play.protocol.Msg;
 import com.fk2play.protocol.Transport;
 import com.fk2play.sim.SimTransport;
+import com.fk2play.usb.UsbRecovery;
 import com.fk2play.usb.UsbTransport;
 import com.fk2play.video.VideoPipeline;
 
@@ -122,10 +123,16 @@ public class CarPlayService extends Service implements DongleListener,
     private static final long YIELD_CHECK_MS = 1500, HIDDEN_PAUSE_MS = 3000;
     /** 3.0-test (6e livraison) : etat interne du Honda, chaque changement est note au journal. */
     private HondaWatch hondaWatch;
+    /** 3.1-beta2 : le service precedent avait ete arrete de force. */
+    private boolean killedBefore;
+    private final UsbRecovery recovery = new UsbRecovery();
+    private volatile long sessionOpenedAt;
+    private volatile DongleSession failedSession;
 
     @Override
     public void onCreate() {
         super.onCreate();
+        killedBefore = CrashLog.wasKilled(this);
         instance = this;
         usb = (UsbManager) getSystemService(Context.USB_SERVICE);
         video = new VideoPipeline(this, this);
@@ -159,6 +166,13 @@ public class CarPlayService extends Service implements DongleListener,
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         checkSleep();
+        // 3.1-beta2 : relance automatique par Android apres un arret force pendant la radio.
+        if (intent == null && ui == null && !uiEverShown && ScreenMemory.stayStopped(this, killedBefore)) {
+            BootLog.add(this, "Relance par Android ignoree : CarPlay avait ete quitte (radio)",
+                    "Restart by Android ignored: CarPlay had been left (radio)");
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if (intent != null && intent.getStringExtra(EXTRA_SIM_FILE) != null) {
             simFile = intent.getStringExtra(EXTRA_SIM_FILE);
         }
@@ -223,6 +237,9 @@ public class CarPlayService extends Service implements DongleListener,
             BootLog.add(this, "Ecran CarPlay affiche", "CarPlay screen shown");
         }
         ui = u;
+        int ignored = ScreenMemory.attachIgnoredCount(this);
+        if (ignored > 0) BootLog.add(this, "Retours du dongle ignores pendant la radio : " + ignored,
+                "Dongle restarts ignored while away: " + ignored);
         ScreenMemory.shown(this);
         handler.removeCallbacks(yieldCheck);
         takeBackSound();
@@ -413,7 +430,24 @@ public class CarPlayService extends Service implements DongleListener,
         Transport t = null;
         boolean opened = false;
         try {
-            t = dev == null ? new SimTransport(simFile) : new UsbTransport(usb, dev);
+            sessionOpenedAt = 0;
+            if (dev == null) t = new SimTransport(simFile);
+            else {
+                UsbTransport u = new UsbTransport(usb, dev);
+                t = u;
+                if (recovery.shouldReset()) {
+                    int r = u.reset();
+                    u.close();
+                    t = null;
+                    BootLog.add(this, "Dongle reinitialise apres " + recovery.failures() + " erreurs USB (code " + r + ")",
+                            "Dongle reset after " + recovery.failures() + " USB errors (code " + r + ")");
+                    recovery.resetDone();
+                    // Le dongle redemarre ou repond de nouveau : on le rouvre un peu plus tard.
+                    handler.postDelayed(retry, RETRY_MS);
+                    return;
+                }
+            }
+            sessionOpenedAt = android.os.SystemClock.uptimeMillis();
             DongleSession s = new DongleSession(t, config, this);
             synchronized (this) {
                 if (instance != this) { t.close(); return; }
@@ -513,11 +547,20 @@ public class CarPlayService extends Service implements DongleListener,
                     + ", iPhone " + (phoneConnected ? Tr.s("connecte", "connected") : Tr.s("absent", "absent"))
                     + (inCall ? Tr.s(", en appel", ", in a call") : "")
                     + Tr.s(", image ", ", video ") + (videoActive ? Tr.s("oui", "yes") : Tr.s("non", "no"))
+                    + memory()
                     + (HondaWatch.lastChange() != null
                         ? Tr.s(" ; dernier changement Honda ", " ; last Honda change ") + HondaWatch.lastChange() : ""));
             handler.postDelayed(this, ALIVE_MS);
         }
     };
+
+    /** Memoire vive libre : pour savoir si Android arrete FK2Play par manque de memoire. */
+    private String memory() {
+        android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
+        ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(m);
+        return Tr.s(", RAM libre ", ", free RAM ") + (m.availMem >> 20) + Tr.s(" Mo", " MB")
+                + (m.lowMemory ? Tr.s(" (basse)", " (low)") : "");
+    }
 
     /**
      * Le temps « eveille » (uptime) s'arrete pendant la veille du Honda, pas le temps reel
@@ -670,6 +713,7 @@ public class CarPlayService extends Service implements DongleListener,
             } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction())) {
                 UsbDevice d = (UsbDevice) i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
                 if (UsbTransport.isDongle(d)) {
+                    if (recovery.askReplug()) recovery.clear();
                     screenRejected = null;
                     disconnect();
                     if (ui == null) {
@@ -695,6 +739,7 @@ public class CarPlayService extends Service implements DongleListener,
         baseStatus = null;
         screenRejected = null;
         status(s, false, true);
+        recovery.clear();
         phoneConnected = true;
         phoneConnectedAt = android.os.SystemClock.uptimeMillis();
         video.phoneConnected();
@@ -782,6 +827,8 @@ public class CarPlayService extends Service implements DongleListener,
                     if (returnAfterCall && c.returnAfterCall) video.setBackgroundDecode(true);
                 }
                 inCall = true;
+                // Tue pendant cet appel (issue #13) : FK2Play doit pouvoir se relancer seul.
+                if (returnAfterCall) ScreenMemory.call(this, true);
                 if (c.callsViaCarBluetooth && c.audioOverUsb) {
                     // L'appel part sur le Bluetooth de la voiture (micro et touches d'origine).
                     DongleSession s = session;
@@ -796,6 +843,7 @@ public class CarPlayService extends Service implements DongleListener,
                         "Call: end" + (inCall ? "" : " (no start received)"));
                 Stats.callEnded();
                 inCall = false;
+                ScreenMemory.call(this, false);
                 if (m != null) m.stop();
                 if (callOnCarBluetooth) {
                     callOnCarBluetooth = false;
@@ -866,14 +914,27 @@ public class CarPlayService extends Service implements DongleListener,
     @Override
     public void onError(Exception e) {
         android.util.Log.w("FK2Play", "Erreur session", e);
-        BootLog.add(this, "Erreur dongle : " + e.getMessage(), "Dongle error: " + e.getMessage());
+        // Lecture, ecriture et battement de coeur signalent la meme panne : une seule est comptee.
+        DongleSession cur = session;
+        if (cur != null) {
+            if (cur == failedSession) return;
+            failedSession = cur;
+        }
+        long opened = sessionOpenedAt;
+        final int n = recovery.failed(opened == 0 ? 0 : android.os.SystemClock.uptimeMillis() - opened);
+        final long wait = recovery.retryMs();
+        if (recovery.worthLogging()) BootLog.add(this, "Erreur dongle (" + n + " de suite) : " + e.getMessage(),
+                "Dongle error (" + n + " in a row): " + e.getMessage());
         videoActive = false;
         inCall = false;
-        status(Tr.s("Erreur : ", "Error: ") + e.getMessage() + Tr.s(" - nouvelle tentative...", " - retrying..."), true, false);
+        status(recovery.askReplug()
+                ? Tr.s("Le dongle ne repond plus (" + n + " essais).\nDebranchez-le, attendez 10 s, puis rebranchez-le.",
+                        "The dongle has stopped responding (" + n + " tries).\nUnplug it, wait 10 s, then plug it back in.")
+                : Tr.s("Erreur : ", "Error: ") + e.getMessage() + Tr.s(" - nouvelle tentative...", " - retrying..."), true, false);
         handler.post(new Runnable() {
             public void run() {
                 disconnect();
-                handler.postDelayed(retry, RETRY_MS);
+                handler.postDelayed(retry, wait);
             }
         });
     }

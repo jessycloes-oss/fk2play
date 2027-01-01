@@ -52,6 +52,12 @@ public final class CrashLog implements Thread.UncaughtExceptionHandler {
 
     private static long bootTime() { return System.currentTimeMillis() - SystemClock.elapsedRealtime(); }
 
+    /** Le service precedent a ete arrete de force dans ce meme demarrage (a lire avant serviceStarted). */
+    static boolean wasKilled(Context c) {
+        long was = PreferenceManager.getDefaultSharedPreferences(c).getLong(PREF_RUNNING, 0);
+        return was != 0 && CarPlayService.get() == null && Math.abs(was - bootTime()) < 120000;
+    }
+
     /** Debut du service : le precedent s'est-il arrete sans prevenir, dans ce meme demarrage ? */
     static void serviceStarted(Context c) {
         SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(c);

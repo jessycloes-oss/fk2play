@@ -20,3 +20,6 @@ java -cp "$OUT" com.fk2play.VideoQualityTest
 # 3.1 : compte des coupures de la musique
 javac --release 8 -d "$OUT" "$ROOT"/app/src/main/java/com/fk2play/Tr.java "$ROOT"/app/src/main/java/com/fk2play/audio/AudioGaps.java "$ROOT"/test/com/fk2play/audio/AudioGapsTest.java 2>&1 | grep -v "warning" || true
 java -cp "$OUT" com.fk2play.audio.AudioGapsTest
+# 3.1-beta2 : erreurs USB a la suite
+javac --release 8 -d "$OUT" "$ROOT"/app/src/main/java/com/fk2play/usb/UsbRecovery.java "$ROOT"/test/com/fk2play/usb/UsbRecoveryTest.java 2>&1 | grep -v "warning" || true
+java -cp "$OUT" com.fk2play.usb.UsbRecoveryTest

@@ -38,6 +38,16 @@ public final class MediaKeys {
     // Verifie en voiture (build 12) : volume + = -65535, volume - = -65534 ; touches piste = -65532 / -65533.
     static final int HONDA_VOL_DOWN = -65534, HONDA_VOL_UP = -65535;
     static final int HONDA_PREV = -65532, HONDA_NEXT = -65533;
+    /** Choix de la source au volant (CR-V, issue #5 ; meme code recu sur un HR-V, issue #4). */
+    static final int HONDA_SOURCE = -65531;
+
+    static boolean isHondaSource(int keyCode) { return keyCode == HONDA_SOURCE || keyCode == -HONDA_SOURCE; }
+
+    /** 3.1-beta2 : touche rendue au Honda, par le meme chemin que le volume (valide en voiture). */
+    static void source(Context ctx, int keyCode, HondaSteering st) {
+        st.giveBackVolume(keyCode);
+        log(ctx, keyCode, Tr.s("rendue au Honda", "returned to Honda"), -1);
+    }
 
     static boolean isHondaVolume(int keyCode) {
         return keyCode == HONDA_VOL_DOWN || keyCode == HONDA_VOL_UP
@@ -144,6 +154,7 @@ public final class MediaKeys {
             case HONDA_PREV: case -HONDA_PREV: name = Tr.s("precedent", "previous"); break;
             case HONDA_NEXT: case -HONDA_NEXT: name = Tr.s("suivant", "next"); break;
             case HONDA_VOL_DOWN: case HONDA_VOL_UP: case -HONDA_VOL_DOWN: case -HONDA_VOL_UP: name = "volume"; break;
+            case HONDA_SOURCE: case -HONDA_SOURCE: name = "source"; break;
             default: name = KeyEvent.keyCodeToString(keyCode).replace("KEYCODE_", "");
         }
         String line = keyCode + " " + name + " [" + source + "]"

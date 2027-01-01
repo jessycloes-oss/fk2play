@@ -124,6 +124,15 @@ public class VideoPipeline {
     private long lastBlackAction;
     /** Apres un ecran noir avec le decodeur materiel : FFmpeg jusqu'a la fin de cette session. */
     private volatile boolean softwareForSession;
+    /** 3.1-beta2 : images recues depuis la derniere affichee (issue #1 : fausse alerte sur ecran immobile). */
+    private volatile int sinceShown;
+    /** Le Tegra peut garder ~14 images sans les montrer (reglage de retard 0) : en dessous, pas d'alerte. */
+    private static final int BLACK_MIN_FRAMES = 30;
+    private int softwareFallbacks;
+    /** Ecran noir et iPhone presque muet : demandes d'images pour remplir la reserve du Tegra. */
+    private static final int FILL_MAX = 20;
+    private volatile int fillRequests;
+    private static final int MAX_SOFTWARE_FALLBACKS = 2;
     /** 2.3-test3 : premiere image de la session deja signalee au journal. */
     private volatile boolean firstImageReported;
 
@@ -143,6 +152,10 @@ public class VideoPipeline {
                 Stats.screenResumed();
                 surfaceSince = SystemClock.uptimeMillis();
                 blackStep = 0;
+                sinceShown = 0;
+                fillRequests = 0;
+                // Retour a l'ecran : le decodeur materiel a une nouvelle chance (2 pannes au plus par session).
+                if (softwareFallbacks < MAX_SOFTWARE_FALLBACKS) softwareForSession = false;
             }
             if (decoder != null) {
                 if (decoder.keepsStateWithoutSurface()) {
@@ -201,6 +214,7 @@ public class VideoPipeline {
             stale = true;
             return;
         }
+        sinceShown++;
         com.fk2play.VideoQuality.received();
         Frame f = free.poll();
         if (f == null) {
@@ -246,6 +260,9 @@ public class VideoPipeline {
             keyframeRetries = 0;
             blackStep = 0;
             softwareForSession = false;
+            softwareFallbacks = 0;
+            sinceShown = 0;
+            fillRequests = 0;
             firstImageReported = false;
             if (decoder != null) decoder.forgetLast();
         }
@@ -341,6 +358,7 @@ public class VideoPipeline {
     private void shownNow() {
         lastShown = SystemClock.uptimeMillis();
         blackStep = 0;
+        sinceShown = 0;
         if (!firstImageReported) {
             firstImageReported = true;
             VideoDecoder d = current;
@@ -397,6 +415,7 @@ public class VideoPipeline {
                     // (vu apres un double appel). On continue, plus lentement.
                     askKeyframe();
                 }
+                fillHardware(now);
                 checkBlackScreen(now);
                 pollHardwareCount(now);
                 if (fast && now - lastBacklog > FAST_EXIT_MS) setFast(false);
@@ -514,6 +533,22 @@ public class VideoPipeline {
     }
 
     /**
+     * 3.1-beta2 (issue #1, 10 s d'ecran noir au retour) : le Tegra ne montre une image qu'apres en avoir
+     * recu plusieurs autres, et un ecran CarPlay immobile n'en envoie presque pas. Tant que rien n'est
+     * affiche depuis l'ouverture de l'ecran, chaque demande fait envoyer une image de plus.
+     */
+    private void fillHardware(long now) {
+        if (surface == null || waitingKeyframe || sinceShown == 0 || lastShown >= surfaceSince
+                || fillRequests >= FILL_MAX || now - lastSubmit < KEYFRAME_RETRY_MS
+                || now - lastKeyframeRequest < KEYFRAME_RETRY_MS) return;
+        synchronized (lock) {
+            if (!(decoder instanceof OmxDecoder)) return;
+        }
+        fillRequests++;
+        askKeyframe();
+    }
+
+    /**
      * Garde ecran noir (2.3-test2). Ecran CarPlay affiche, le dongle envoie des images, mais rien
      * n'est affiche depuis BLACK_SCREEN_MS : 1) on redemande une image cle (compteur remis a zero),
      * 2) on recree le decodeur en logiciel (FFmpeg), 3) le service rouvre la session.
@@ -523,6 +558,9 @@ public class VideoPipeline {
         if (s == null || now - lastSubmit > 1000) return;
         long since = Math.max(Math.max(lastShown, surfaceSince), lastBlackAction);
         if (now - since < BLACK_SCREEN_MS) return;
+        // Ecran immobile : l'iPhone envoie une image par minute, que le decodeur garde en attendant les
+        // suivantes. Ce n'est pas une panne : on ne change de decodeur que si beaucoup d'images sont perdues.
+        if (blackStep >= 1 && sinceShown < BLACK_MIN_FRAMES) return;
         lastBlackAction = now;
         blackStep++;
         String detail;
@@ -539,6 +577,7 @@ public class VideoPipeline {
                     if (decoder != null) { rememberLast(decoder); decoder.release(); decoder = null; current = null; }
                 }
                 softwareForSession = true;
+                softwareFallbacks++;
                 switchToHardware = false;
                 waitingKeyframe = true;
                 keyframeRetries = 0;

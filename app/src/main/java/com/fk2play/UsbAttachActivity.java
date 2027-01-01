@@ -13,7 +13,12 @@ public class UsbAttachActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (ScreenMemory.stayInBackground(this)) {
+        if (CarPlayService.get() == null && ScreenMemory.stayStopped(this, CrashLog.wasKilled(this))) {
+            if (ScreenMemory.attachIgnored(this) == 1) {
+                BootLog.add(this, "Dongle rebranche : FK2Play avait ete arrete apres la sortie de CarPlay, il reste arrete (radio)",
+                        "Dongle back: FK2Play had been killed after CarPlay was left, it stays stopped (radio)");
+            }
+        } else if (ScreenMemory.stayInBackground(this)) {
             BootLog.add(this, "Dongle rebranche : ecran CarPlay quitte avant, FK2Play reste en arriere-plan",
                     "Dongle back: CarPlay screen was left before, FK2Play stays in the background");
             startService(new Intent(this, CarPlayService.class));

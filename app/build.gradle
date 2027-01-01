@@ -19,8 +19,8 @@ android {
         // Cible basse volontaire : pas de permissions a l'execution ni de contraintes recentes
         //noinspection ExpiredTargetSdkVersion
         targetSdk 22
-        versionCode 34
-        versionName "3.1-beta"
+        versionCode 35
+        versionName "3.1-beta2"
         ndk { abiFilters 'armeabi-v7a' }
     }
 

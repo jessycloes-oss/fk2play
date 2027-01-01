@@ -1,5 +1,26 @@
 # Historique des versions
 
+## 3.1-beta2 — 1er janvier 2027 (pour les bêta-testeurs, pas encore essayée en voiture)
+
+Corrections tirées des essais de la 3.1-beta (baliball, Frozen666, jvifdz) :
+
+- **Radio coupée toutes les 15 s** (#5) : si le Honda arrête FK2Play après la sortie de CarPlay, FK2Play
+  reste arrêté jusqu'à ce qu'on l'ouvre. Avant, chaque retour du dongle le relançait. Exception : arrêt
+  pendant un appel (#13). La raison de cet arrêt reste inconnue ; le journal note maintenant la RAM libre.
+- **« Lecture USB échouée » en boucle** (#5, #13) : erreurs comptées au journal ; le dongle est réinitialisé
+  après 2 puis 4 erreurs de suite ; après 6, message pour le rebrancher et essais plus espacés.
+- **RETOUR** (#5, #13) : met CarPlay en arrière-plan, comme HOME, au lieu de fermer l'écran.
+- **Bouton source du volant** (#5) : code -65531 rendu au Honda.
+- **Fausse alerte « écran noir »** (#1) : un écran immobile ne fait plus passer au décodeur logiciel, et
+  le décodeur matériel est réessayé au retour sur CarPlay. Au retour sur un écran immobile, FK2Play demande
+  plusieurs images de suite pour ne plus rester noir.
+- **Options de jvifdz**, décochées : micro de l'iPhone (PR #14), RETOUR dans CarPlay (PR #15).
+
+*English*: second beta, not yet tried in a car. FK2Play stays stopped if the Honda kills it after CarPlay
+was left (radio cut-outs), USB errors are counted and the dongle is reset, BACK works like HOME, the
+steering wheel source button goes back to the Honda, no more false black screen alarm, and two options
+by jvifdz (iPhone microphone, BACK inside CarPlay), both off by default.
+
 ## 3.1-beta — 30 décembre 2026 (pour les bêta-testeurs, pas encore essayée en voiture)
 
 Contient la 3.1-test (radio Honda, voir plus bas) et les corrections tirées des retours :

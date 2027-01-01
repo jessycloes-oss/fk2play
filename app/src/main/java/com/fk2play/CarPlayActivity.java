@@ -198,6 +198,12 @@ public class CarPlayActivity extends Activity implements SurfaceHolder.Callback,
             if (event.getRepeatCount() == 0) MediaKeys.volume(this, keyCode);
             return true;
         }
+        // Bouton source du volant : le Honda choisit la source, pas CarPlay.
+        if (MediaKeys.isHondaSource(keyCode) && svc != null && svc.steering() != null) {
+            if (svc.steering().volumeToSystem()) return super.onKeyDown(keyCode, event);
+            if (event.getRepeatCount() == 0) MediaKeys.source(this, keyCode, svc.steering());
+            return true;
+        }
         // Une seule commande par appui (la repetition d'une touche maintenue est ignoree).
         if (MediaKeys.commandFor(keyCode, inCall) != 0) {
             if (event.getRepeatCount() == 0) MediaKeys.handle(this, keyCode, "ecran");
@@ -205,6 +211,15 @@ public class CarPlayActivity extends Activity implements SurfaceHolder.Callback,
         }
         if (event.getRepeatCount() == 0) MediaKeys.handle(this, keyCode, "ecran");
         return super.onKeyDown(keyCode, event);
+    }
+
+    /**
+     * 3.1-beta2 : RETOUR met CarPlay en arriere-plan, comme HOME, au lieu de fermer l'ecran
+     * (issues #5 et #13 : erreurs USB en rouvrant FK2Play apres RETOUR).
+     */
+    @Override
+    public void onBackPressed() {
+        if (!moveTaskToBack(true)) super.onBackPressed();
     }
 
     // ---------------------------------------------------------------- Messages du service

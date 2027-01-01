@@ -122,6 +122,9 @@ public class UsbTransport implements Transport {
         }
     }
 
+    /** 3.1-beta2 : reinitialise le dongle, comme un rebranchement. La liaison est ensuite a refermer. */
+    public int reset() { return UsbReset.reset(conn.getFileDescriptor()); }
+
     @Override
     public void close() {
         if (closed) return;

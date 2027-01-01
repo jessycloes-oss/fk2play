@@ -31,6 +31,9 @@ public class SimTransport implements Transport {
     private byte[] record = new byte[0];
     private int pos;
     private volatile boolean closed;
+    private int pendingLen = -1, pendingDelay;
+    private boolean plugged;
+    private byte[] lastVideo;
     private int sentCount;
 
     private RandomAccessFile idr;
@@ -76,10 +79,27 @@ public class SimTransport implements Transport {
     private void nextRecord() throws IOException {
         int delay, len;
         try {
-            delay = in.readInt();
-            len = in.readInt();
+            if (pendingLen >= 0) { delay = pendingDelay; len = pendingLen; pendingLen = -1; }
+            else { delay = in.readInt(); len = in.readInt(); }
         } catch (EOFException e) {
             throw new IOException("Fin du flux simule (equivaut a un dongle debranche)");
+        }
+        // Ecran immobile (image cle n° -1 dans le fichier .idr) : une demande d'image est servie pendant
+        // l'attente, comme le fait l'iPhone, au lieu d'attendre la prochaine image du flux.
+        while (delay > 200 && plugged && idrIndex.containsKey(-1)) {
+            try { Thread.sleep(100); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Transport ferme");
+            }
+            delay -= 100;
+            streamMs += 100;
+            if (!keyframeWanted) continue;
+            keyframeWanted = false;
+            pendingLen = len;
+            pendingDelay = delay;
+            record = withKeyframe(lastVideo, idrIndex.get(-1));
+            pos = 0;
+            return;
         }
         streamMs += delay;
         long wait = realisticUsb ? startMs + streamMs - android.os.SystemClock.uptimeMillis() : delay;
@@ -102,6 +122,8 @@ public class SimTransport implements Transport {
         }
         if (len > 36 && (record[8] & 0xFF) == Msg.VIDEO_DATA) {
             videoIndex++;
+            plugged = true;
+            lastVideo = record;
             if (keyframeWanted && idrIndex.containsKey(videoIndex)) {
                 keyframeWanted = false;
                 record = withKeyframe(record, idrIndex.get(videoIndex));

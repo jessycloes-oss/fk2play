@@ -20,6 +20,20 @@ public final class ReturnPolicy {
 
     private ReturnPolicy() {}
 
+    /** Apres un appel, l'arret force n'est plus attribue a l'appel au-dela de ce delai. */
+    static final long CALL_MS = 1800000;
+
+    /**
+     * 3.1-beta2 (issue #5) : le Honda tue FK2Play pendant la radio, et chaque retour du dongle le
+     * relancait (toutes les 15 s), ce qui coupait la radio. Arrete de force apres avoir quitte
+     * CarPlay, FK2Play ne redemarre plus avant que l'utilisateur ne l'ouvre. Exception : arret
+     * pendant un appel (issue #13), ou CarPlay doit se reconnecter tout seul.
+     */
+    static boolean stayStopped(boolean stayInBackground, boolean killedOrStopped, long callElapsed, long nowElapsed) {
+        boolean call = callElapsed > 0 && nowElapsed >= callElapsed && nowElapsed - callElapsed < CALL_MS;
+        return stayInBackground && killedOrStopped && !call;
+    }
+
     static boolean stayInBackground(long leftElapsed, long leftUptime, long leftBoot,
                                     long goneElapsed, long nowElapsed, long nowUptime, long nowBoot) {
         if (leftElapsed <= 0 || nowElapsed < leftElapsed) return false;              // pas quitte, ou redemarrage
