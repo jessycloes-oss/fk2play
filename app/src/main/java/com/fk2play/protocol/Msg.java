@@ -88,6 +88,8 @@ public final class Msg {
     public final byte[] payload;
     /** Tactile « tous les points » : ecart minimal (ms) avec le point precedent ; 0 = envoi immediat. */
     int gapMs;
+    /** Tactile « tous les points » : temps reel (ms) couvert depuis le point precedent de la file. */
+    long spanMs;
 
     public Msg(int type, byte[] payload) {
         this.type = type;

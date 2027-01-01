@@ -227,6 +227,9 @@ public class ProtocolTest {
         check(n >= 3 && n <= 2 + DongleSession.MAX_PENDING_MOVES + 1, "retard limite : " + (n - 2) + " glissements envoyes sur 60");
         check(pts.get(0)[0] == Msg.TOUCH_DOWN && pts.get(n - 1)[0] == Msg.TOUCH_UP && pts.get(n - 2)[1] == 7000,
                 "appui, derniere position et relache jamais perdus");
+        int maxStep = 0;
+        for (int i = 1; i < n; i++) maxStep = Math.max(maxStep, pts.get(i)[1] - pts.get(i - 1)[1]);
+        check(maxStep <= 2000, "file pleine : points repartis, pas de saut final (plus grand pas " + maxStep + " sur 6000)");
 
         Thread.sleep(2300);
         int beats = 0;

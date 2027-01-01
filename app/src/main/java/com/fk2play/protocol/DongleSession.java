@@ -31,7 +31,7 @@ public class DongleSession {
     private static final int OUTBOX_MAX = 64;
     /**
      * Option « tous les points d'un glissement » : au plus MAX_PENDING_MOVES points en attente, espaces
-     * d'au plus MAX_MOVE_GAP_MS. Apres un blocage, le doigt est donc rattrape en 64 ms environ.
+     * d'au plus MAX_MOVE_GAP_MS. Une file pleine se vide donc en 64 ms environ une fois le doigt leve.
      */
     static final int MAX_PENDING_MOVES = 8;
     static final int MAX_MOVE_GAP_MS = 8;
@@ -109,9 +109,9 @@ public class DongleSession {
         synchronized (outbox) {
             if (m.type == Msg.TOUCH && Messages.isTouchMove(m)) {
                 Msg last = outbox.peekLast();
-                if (last != null && last.type == Msg.TOUCH && Messages.isTouchMove(last)
-                        && (m.gapMs == 0 || pendingMoves() >= MAX_PENDING_MOVES)) {
-                    outbox.pollLast();
+                if (last != null && last.type == Msg.TOUCH && Messages.isTouchMove(last)) {
+                    if (m.gapMs == 0) outbox.pollLast();
+                    else if (pendingMoves() >= MAX_PENDING_MOVES) thinPendingMoves(m);
                 }
             }
             if (outbox.size() >= OUTBOX_MAX) outbox.pollFirst();
@@ -131,7 +131,10 @@ public class DongleSession {
      */
     public void sendTouchPoint(int action, float x, float y, long elapsedMs) {
         Msg m = Messages.touch(action, x, y);
-        if (action != Msg.TOUCH_DOWN) m.gapMs = (int) Math.max(1, Math.min(MAX_MOVE_GAP_MS, elapsedMs));
+        if (action != Msg.TOUCH_DOWN) {
+            m.gapMs = (int) Math.max(1, Math.min(MAX_MOVE_GAP_MS, elapsedMs));
+            m.spanMs = Math.max(1, elapsedMs);
+        }
         sendQuietly(m);
     }
 
@@ -143,6 +146,27 @@ public class DongleSession {
             if (p.type != Msg.TOUCH || !Messages.isTouchMove(p)) break;
         }
         return n;
+    }
+
+    /**
+     * File pleine : on retire le glissement le plus rapproche de ses voisins dans le temps, pour garder
+     * des points repartis sur tout le trajet. Retirer toujours le dernier ferait un saut en fin de geste,
+     * juste avant le relache. « added » est le point qui va etre ajoute (verrou outbox tenu).
+     */
+    private void thinPendingMoves(Msg added) {
+        Msg next = added, drop = null, heir = null;
+        for (Iterator<Msg> it = outbox.descendingIterator(); it.hasNext(); ) {
+            Msg p = it.next();
+            if (p.type != Msg.TOUCH || !Messages.isTouchMove(p)) break;
+            if (drop == null || p.spanMs + next.spanMs < drop.spanMs + heir.spanMs) {
+                drop = p;
+                heir = next;
+            }
+            next = p;
+        }
+        if (drop == null) return;
+        heir.spanMs += drop.spanMs;
+        outbox.removeLastOccurrence(drop);
     }
 
     public void sendCommand(int cmd) {
