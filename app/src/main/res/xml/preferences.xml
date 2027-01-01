@@ -59,6 +59,11 @@
             android:entries="@array/honda_sw_address_labels"
             android:entryValues="@array/honda_sw_address_values" />
         <CheckBoxPreference
+            android:key="back_in_carplay"
+            android:title="@string/pref_title_112"
+            android:summary="@string/pref_summary_113"
+            android:defaultValue="false" />
+        <CheckBoxPreference
             android:key="calls_car_bt"
             android:title="@string/pref_title_15"
             android:summary="@string/pref_summary_16"

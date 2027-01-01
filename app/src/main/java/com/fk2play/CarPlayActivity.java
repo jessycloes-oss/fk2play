@@ -182,6 +182,13 @@ public class CarPlayActivity extends Activity implements SurfaceHolder.Callback,
             s.sendCommand(Msg.CMD_REJECT_PHONE);
             return true;
         }
+        // Reglage « RETOUR dans CarPlay » : ecran precedent de l'appli CarPlay au lieu de quitter
+        // FK2Play. Seulement quand l'image CarPlay est affichee : sur un message d'attente ou
+        // d'erreur, RETOUR quitte FK2Play comme avant. HOME sort toujours.
+        if (keyCode == KeyEvent.KEYCODE_BACK && s != null && videoActive && MediaKeys.backInCarPlay(this)) {
+            if (event.getRepeatCount() == 0) MediaKeys.back(this, s);
+            return true;
+        }
         // Volume au volant (codes Honda) : un cran par appui, repetition permise si maintenu.
         if (MediaKeys.isHondaVolume(keyCode)) {
             CarPlayService cs = CarPlayService.get();
